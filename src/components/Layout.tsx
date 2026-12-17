@@ -197,7 +197,7 @@ export function Layout() {
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-[45] grid grid-cols-5 border-t-2 border-ink bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
         {[
           { to: '/', label: 'Home', icon: '⌂' },
-          { to: '/log', label: 'Log', icon: '≡' },
+          { to: '/backlog', label: 'Backlog', icon: '⚠' },
         ].map((i) => (
           <NavLink key={i.to} to={i.to} end onClick={() => setOpen(false)} className={({ isActive }) => cx(tab, isActive && !open ? 'bg-[var(--p3)] text-[var(--on-color)]' : 'text-ink')}>
             <span aria-hidden className="text-xl leading-none">{i.icon}</span>
@@ -207,11 +207,11 @@ export function Layout() {
         <button aria-label="Mark lectures done" onClick={() => (setOpen(false), setQuick({}))} className="grid min-h-16 place-items-center border-x-2 border-ink bg-hi text-4xl font-bold leading-none text-hi-ink active:bg-ink active:text-bg">
           +
         </button>
-        <NavLink to="/syllabus" onClick={() => setOpen(false)} className={({ isActive }) => cx(tab, isActive && !open ? 'bg-[var(--p3)] text-[var(--on-color)]' : 'text-ink')}>
+        <NavLink to="/lectures" onClick={() => setOpen(false)} className={({ isActive }) => cx(tab, isActive && !open ? 'bg-[var(--p3)] text-[var(--on-color)]' : 'text-ink')}>
           <span aria-hidden className="text-xl leading-none">✓</span>
-          Syllabus
+          Lectures
         </NavLink>
-        <button aria-expanded={open} aria-label={open ? 'Close menu' : 'Menu'} onClick={() => setOpen(!open)} className={cx(tab, open || !['/', '/log', '/syllabus'].includes(loc.pathname) ? 'bg-[var(--p2)] text-[var(--on-color)]' : 'text-ink')}>
+        <button aria-expanded={open} aria-label={open ? 'Close menu' : 'Menu'} onClick={() => setOpen(!open)} className={cx(tab, open || !['/', '/backlog', '/lectures'].includes(loc.pathname) ? 'bg-[var(--p2)] text-[var(--on-color)]' : 'text-ink')}>
           <span aria-hidden className="text-xl leading-none">{open ? '✕' : '☰'}</span>
           Menu
         </button>
