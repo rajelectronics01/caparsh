@@ -141,6 +141,15 @@ export default function Settings() {
             + Add reminder
           </Button>
           <div className="mt-4">
+            <Check label="Put the lecture backlog in my reminders" checked={s.backlogAlerts !== false} onChange={(v) => setSettings({ backlogAlerts: v })} />
+            <p className="text-[13px] text-ink-3">Your reminder then says how many days behind you are, per subject, and how many lectures are left today. It stays quiet once today's target is done and nothing is behind.</p>
+          </div>
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <Field label="Extra lectures a day while behind" hint="3 a day + 1 = 4. Set 0 to stick to the plan.">
+              <input type="number" min="0" max="4" inputMode="numeric" className="inp tnum w-24" value={s.catchUpExtra ?? 1} onChange={(e) => setSettings({ catchUpExtra: Math.max(0, Math.min(4, Math.round(num(e.target.value)))) })} />
+            </Field>
+          </div>
+          <div className="mt-4">
             <Check label="Alert me when a friend logs study" checked={s.friendAlerts !== false} onChange={(v) => setSettings({ friendAlerts: v })} />
             <p className="text-[13px] text-ink-3">Sent to this account's devices, at most one per friend every 15 minutes. Needs alerts enabled below.</p>
           </div>

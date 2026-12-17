@@ -152,7 +152,7 @@ export default function Lectures() {
                   />
                 </div>
               )}
-              {isOpen && s.listedLectures > 0 && (view[s.subject.id] ?? 'order') === 'order' && !q && <WatchOrder chapters={s.chapters.map((c) => c.chapter)} onChange={save} />}
+              {isOpen && s.listedLectures > 0 && (view[s.subject.id] ?? 'order') === 'order' && !q && <WatchOrder chapters={s.chapters.map((c) => c.chapter)} onChange={save} onSync={(cs) => (putMany(cs.map((c) => ({ collection: 'chapters' as const, id: c.id, data: c }))), toast(`${s.subject.short} progress updated`))} />}
               {isOpen && (s.listedLectures === 0 || (view[s.subject.id] ?? 'order') === 'chapters' || !!q) && (
                 <div className="overflow-x-auto border-t-2 border-ink">
                   <ul className="divide-y divide-line md:hidden">

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { markLecture, tickLectures } from '../lib/actions'
-import { lectureUnits, unitDone, watchOrder } from '../lib/lectureLists'
+import { lectureUnits, unitDone, unitOf, watchOrder } from '../lib/lectureLists'
 import { LecturePicker, lectureKey, remainingMinutes } from './LecturePicker'
 import { overlapping } from '../lib/analytics'
 import { durationBetween, fmtHM, minToTime, today, uid } from '../lib/dates'
@@ -71,6 +71,10 @@ export function QuickLog({ initial, onClose, onDetails }: { initial?: QuickInit;
   const timed = !!(from && to)
   const [subjectId, setSubject] = useState(initial?.subjectId ?? (subjects.some((s) => s.id === last.subjectId) ? last.subjectId! : (subjects[0]?.id ?? '')))
   const [activity, setActivity] = useState<Activity>(initial?.activity ?? (last.activity === 'self' ? 'self' : 'lecture'))
+  const isLecture = activity === 'lecture'
+  // Lectures are counted, not timed: time is optional for a lecture and only asked for when you add it (or for self-study).
+  const [timeOpen, setTimeOpen] = useState(!!(initial?.durationMin || initial?.start))
+  const needTime = !isLecture || timeOpen
   // Lecture list: tick which lectures this session covered. Starts with the next one selected.
   const remainingFor = (sid: string) => watchOrder(data.chapters.filter((c) => c.subjectId === sid)).filter((o) => !o.lecture.done)
   // The default is a whole lecture: every part of the next one still to watch (Advanced Accounting lectures have two or three parts).
@@ -86,14 +90,13 @@ export function QuickLog({ initial, onClose, onDetails }: { initial?: QuickInit;
   // Once you set the time yourself, ticking lectures stops overwriting it.
   const [durTouched, setDurTouched] = useState(!!initial?.durationMin)
   const setMin = (m: number) => (setDurTouched(true), setMinRaw(m))
-  const min = timed ? durationBetween(from, to) : tapMin
+  const min = needTime ? (timed ? durationBetween(from, to) : tapMin) : 0
   // Default to the chapter being worked on: the first one in this subject that is not finished.
   const auto = (sid: string) =>
     watchOrder(data.chapters.filter((c) => c.subjectId === sid)).find((o) => !o.lecture.done)?.chapter.id ??
     sum.cs.filter((c) => c.chapter.subjectId === sid && !c.done).sort((a, b) => a.chapter.order - b.chapter.order)[0]?.chapter.id ?? ''
   const [chapterId, setChapter] = useState(initial?.chapterId ?? auto(subjectId))
   const [lec, setLec] = useState(activity === 'lecture' ? 1 : 0)
-  const isLecture = activity === 'lecture'
   const nextLecture = data.chapters.find((c) => c.id === chapterId)?.lectures?.find((l) => !l.done)
 
   const [picked, setPicked] = useState<string[]>(startPick)
@@ -103,6 +106,15 @@ export function QuickLog({ initial, onClose, onDetails }: { initial?: QuickInit;
   const pickedSet = new Set(picked)
   const pickedLectures = remaining.filter((o) => pickedSet.has(lectureKey(o)))
   const pickedMinutes = Math.round(pickedLectures.reduce((a, o) => a + remainingMinutes(o), 0))
+  // "Lecture 02 (2 parts)" for each lecture picked, for the log and for the alert a friend gets.
+  const pickedLabels = (() => {
+    const by = new Map<string, { label: string; n: number }>()
+    for (const o of pickedLectures) {
+      const u = unitOf(o.chapter.subjectId, o.lecture.title)
+      by.set(u.key, { label: u.label, n: (by.get(u.key)?.n ?? 0) + 1 })
+    }
+    return [...by.values()].map((x) => (x.n > 1 ? `${x.label} (${x.n} parts)` : x.label))
+  })()
   // The picked lectures' length is the starting duration, unless a time was typed, tapped, timed or passed in.
   const applyPicked = (next: string[], sid = subjectId, force = false) => {
     setPicked(next)
@@ -127,9 +139,9 @@ export function QuickLog({ initial, onClose, onDetails }: { initial?: QuickInit;
   }
 
   const build = (): Session => {
-    let start = timed ? from : undefined
-    let end = timed ? to : undefined
-    if (!timed && date === today()) {
+    let start = needTime && timed ? from : undefined
+    let end = needTime && timed ? to : undefined
+    if (needTime && !timed && date === today()) {
       // Assume the session just ended; fall back to an untimed entry if that would overlap another one.
       const now = new Date()
       const e = now.getHours() * 60 + now.getMinutes()
@@ -150,7 +162,7 @@ export function QuickLog({ initial, onClose, onDetails }: { initial?: QuickInit;
       start,
       end,
       durationMin: min,
-      topic: note.trim() || undefined,
+      topic: note.trim() || (usePicker ? pickedLabels.join(', ') : undefined) || undefined,
       lecturesCompleted: isLecture ? (usePicker ? pickedLectures.length : lec) : undefined,
       status: 'completed',
     }
@@ -158,10 +170,11 @@ export function QuickLog({ initial, onClose, onDetails }: { initial?: QuickInit;
   const save = () => {
     if (!subjectId) return
     if (!date) return toast('Pick the date.', 'bad')
-    if (!!from !== !!to) return toast('Type both a start and an end time, or clear both.', 'bad')
-    if (!(min > 0) || min > 960) return toast('Duration must be between 1 minute and 16 hours.', 'bad')
+    if (needTime && !!from !== !!to) return toast('Type both a start and an end time, or clear both.', 'bad')
+    if (needTime && (!(min > 0) || min > 960)) return toast('Time must be between 1 minute and 16 hours.', 'bad')
+    if (isLecture && (usePicker ? pickedLectures.length === 0 : lec <= 0)) return toast('Tick the lecture you finished first.', 'bad')
     const s = build()
-    const clash = timed ? overlapping(data.sessions, s) : []
+    const clash = needTime && timed ? overlapping(data.sessions, s) : []
     if (clash.length) return toast(`That overlaps a session already logged at ${clash[0].start}–${clash[0].end}.`, 'bad')
     put('sessions', s)
     if (usePicker) {
@@ -178,13 +191,15 @@ export function QuickLog({ initial, onClose, onDetails }: { initial?: QuickInit;
       if (s.activity === 'lecture' && chap?.lectures?.length && lec > 0) put('chapters', markLecture(chap, Math.round(lec)))
     }
     localStorage.setItem('pct.quick', JSON.stringify({ subjectId, activity, min: tapMin }))
-    toast(`Logged ${fmtHM(min)} of ${subjects.find((x) => x.id === subjectId)?.short}`)
+    const short = subjects.find((x) => x.id === subjectId)?.short
+    const count = usePicker ? pickedLectures.length : lec
+    toast(isLecture ? `Marked ${short} ${pickedLabels.length > 1 ? `${pickedLabels.length} lectures` : pickedLabels[0] ?? `${count} lecture${count > 1 ? 's' : ''}`} done` : `Logged ${fmtHM(min)} of ${short}`)
     onClose()
   }
   const chip = (on: boolean, color = 'var(--p2)') => ({ className: 'press min-h-11 border-2 border-ink px-3 text-[13px] font-bold uppercase tracking-wide', style: on ? { background: color, color: 'var(--on-color)' } : { background: 'var(--surface)', color: 'var(--ink)' } })
 
   return (
-    <Modal title="Log study" onClose={onClose} wide>
+    <Modal title={isLecture ? 'Mark lectures done' : 'Log study time'} onClose={onClose} wide>
       <div className="space-y-5">
         <Step n={1} title="Subject">
           <div className="grid grid-cols-4 gap-2">
@@ -239,6 +254,18 @@ export function QuickLog({ initial, onClose, onDetails }: { initial?: QuickInit;
             {pickedLectures.length > 0 && pickedMinutes > 0 && !timed && !durTouched && <p className="mt-1 text-xs text-ink-2">Time starts at the length of the selected lectures. Change it below if you paused or rewatched.</p>}
           </Step>
         )}
+        {!needTime && (
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-ink-2">Date</span>
+              <input type="date" aria-label="Date" className="inp tnum" value={date} max={today()} onChange={(e) => setDate(e.target.value)} />
+            </label>
+            <button type="button" className="press min-h-10 border-2 border-ink bg-surface px-3 text-xs font-bold uppercase tracking-wide" onClick={() => setTimeOpen(true)}>
+              + Add study time (optional)
+            </button>
+          </div>
+        )}
+        {needTime && (
         <Step n={usePicker ? 4 : 3} title={fromTimer ? 'How long · from the timer' : timed ? 'How long · from the times you typed' : 'How long'}>
           {!timed && (
             <div className="mb-2 flex flex-wrap gap-2">
@@ -283,6 +310,7 @@ export function QuickLog({ initial, onClose, onDetails }: { initial?: QuickInit;
             </label>
           </div>
         </Step>
+        )}
         {isLecture && !usePicker && <Stepper label="Lectures finished" value={lec} onChange={setLec} />}
         {isLecture && !usePicker && nextLecture && (
           <p className="-mt-3 text-xs text-ink-2">

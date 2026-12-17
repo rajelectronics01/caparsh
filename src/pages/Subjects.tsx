@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Badge, Button, Card, Dot, Field, Modal, num, PageHeader, Progress, useToast } from '../components/ui'
+import { Badge, Button, Card, Dot, Field, Modal, num, PageHeader, Progress, useToast, cx } from '../components/ui'
+import { defaultOffDays } from '../../supabase/functions/remind/classdays'
 import { fmtDate, fmtHM } from '../lib/dates'
 import { useStore } from '../lib/store'
 import type { Subject } from '../lib/types'
@@ -8,13 +9,14 @@ import type { Subject } from '../lib/types'
 function SubjectForm({ s, onClose }: { s: Subject; onClose: () => void }) {
   const { put, data, setSettings } = useStore()
   const toast = useToast()
+  const [off, setOff] = useState<number[]>(s.offDays ?? defaultOffDays(s.id, s.group))
   const [f, setF] = useState({ after: s.startsAfter ?? '', name: s.name, short: s.short, faculty: s.faculty, avg: String(s.avgLectureMin), target: s.lectureTargetDate ?? '', weekly: String(data.settings.weeklyTargets[s.id] ?? '') })
   const [err, setErr] = useState('')
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }))
   const save = () => {
     if (!f.name.trim() || !f.short.trim()) return setErr('Name and short name are required.')
     if (!(num(f.avg) > 0)) return setErr('Average lecture length must be more than zero minutes.')
-    put('subjects', { ...s, name: f.name.trim(), short: f.short.trim(), faculty: f.faculty.trim() || 'To be decided', startsAfter: f.after || undefined, avgLectureMin: num(f.avg), lectureTargetDate: f.target || undefined })
+    put('subjects', { ...s, name: f.name.trim(), short: f.short.trim(), faculty: f.faculty.trim() || 'To be decided', startsAfter: f.after || undefined, offDays: off, avgLectureMin: num(f.avg), lectureTargetDate: f.target || undefined })
     setSettings({ weeklyTargets: { ...data.settings.weeklyTargets, [s.id]: Math.max(0, num(f.weekly)) } })
     toast('Subject updated')
     onClose()
@@ -37,6 +39,20 @@ function SubjectForm({ s, onClose }: { s: Subject; onClose: () => void }) {
         <Field label="Weekly target (hours)">
           <input type="number" min="0" step="0.5" className="inp" value={f.weekly} onChange={(e) => set({ weekly: e.target.value })} />
         </Field>
+        <div className="sm:col-span-2">
+          <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-ink-2">No class on</span>
+          <div className="flex flex-wrap gap-1.5">
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => {
+              const on = off.includes(i)
+              return (
+                <button key={d} type="button" aria-pressed={on} onClick={() => setOff(on ? off.filter((x) => x !== i) : [...off, i].sort())} className={cx('press min-h-10 border-2 border-ink px-3 text-xs font-bold uppercase', on ? 'bg-ink text-bg' : 'bg-surface text-ink')}>
+                  {d}
+                </button>
+              )
+            })}
+          </div>
+          <p className="mt-1 text-xs text-ink-3">Days with no class add nothing to the backlog. Sundays are off by default, except for Law.</p>
+        </div>
         <Field label="Starts after" hint="Leave empty to start any time. GST starts after Direct Tax: it gets no pace target and no suggestions until that one's lectures are all watched." className="sm:col-span-2">
           <select className="inp" value={f.after} onChange={(e) => set({ after: e.target.value })}>
             <option value="">No, start any time</option>

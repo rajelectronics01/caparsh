@@ -1,4 +1,6 @@
 import { addDays, diffDays, monthKey, rangeDays, weekStart } from './dates'
+import { summarizeBacklog, type AlertState } from '../../supabase/functions/remind/backlog'
+import { classDays as classDaysBetween, defaultOffDays, isClassDay, lecturesBehind } from '../../supabase/functions/remind/classdays'
 import { lectureUnits, unitDone, unitDoneOn, unitRemainingMin, unitTitle, watchOrder, type LectureUnit } from './lectureLists'
 import type { Activity, Chapter, Data, PlanItem, Session, Subject } from './types'
 import { PLAN_KINDS } from './types'
@@ -396,8 +398,8 @@ export function backlog(data: Data, cs: ChapterStats[], ss: SubjectStats[], toda
       key: `daily-${d.subject.id}`,
       type: 'lecture',
       subjectId: d.subject.id,
-      title: `${d.subject.short}: ${d.behind} lecture${d.behind > 1 ? 's' : ''} behind the one-a-day plan`,
-      detail: `${d.unitsDone} of ${d.unitsTotal} lectures watched; the plan expects one every day since ${d.since}`,
+      title: `${d.subject.short}: ${d.behind} day${d.behind > 1 ? 's' : ''} behind`,
+      detail: `${d.unitsDone} of ${d.unitsTotal} lectures watched; one is due each class day since ${d.since}${d.off.length ? ' (days off are skipped)' : ''}`,
       minutes: owed.reduce((a, u) => a + unitRemainingMin(u, d.avgMin), 0),
       chunkMin: Math.max(30, Math.round(d.avgUnitMin)),
       count: d.behind,
@@ -594,6 +596,7 @@ export function summarize(data: Data, todayISO: string) {
   const active = activeDays(data.sessions)
   const bl = backlog(data, cs, ss, todayISO)
   const daily = dailyLectures(data, ss, todayISO)
+  const log = lectureLog(data)
   const last7 = totals(data.sessions.filter((s) => s.date > addDays(todayISO, -7) && s.date <= todayISO))
   const last30 = totals(data.sessions.filter((s) => s.date > addDays(todayISO, -30) && s.date <= todayISO))
   return {
@@ -611,6 +614,11 @@ export function summarize(data: Data, todayISO: string) {
     backlog: bl,
     backlogMin: sum(bl.map((b) => b.minutes)),
     daily,
+    plan: lecturePlan(daily, data.settings, todayISO),
+    lectureLog: log,
+    lectureStreak: lectureStreak(log, todayISO),
+    lecturesLast7: lectureCount(log, addDays(todayISO, -6), todayISO),
+    lecturesToday: lectureCount(log, todayISO, todayISO),
     lecturesBehind: sum(ss.map((s) => s.behind)) + sum(daily.map((d) => d.behind)),
     lecturesTotalDone: sum(ss.map((x) => x.lecturesDone)),
     lecturesLeft: sum(ss.map((s) => s.lecturesLeft)),
@@ -765,8 +773,12 @@ export interface DailyLecture {
   unitsDone: number
   /** Lectures finished today. */
   doneToday: LectureUnit[]
-  /** Lectures the plan says should be done by yesterday and are not. */
+  /** Lectures the plan says should be done by yesterday and are not (one a class day, Sundays off except Law). */
   behind: number
+  /** Weekdays with no class for this subject (0 = Sunday). */
+  off: number[]
+  /** Is there a class today? */
+  classToday: boolean
   /** Date the one-a-day plan counts from. */
   since: string
   avgMin: number
@@ -782,7 +794,7 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
   for (const s of ss) {
     if (s.subject.group !== 1) continue
     if (s.locked) {
-      out.push({ subject: s.subject, locked: true, startsAfterName: s.startsAfterName, next: null, todo: [], nextMin: 0, unitsTotal: 0, unitsDone: 0, doneToday: [], behind: 0, since: '', avgMin: s.avgLectureMin, avgUnitMin: 0 })
+      out.push({ subject: s.subject, locked: true, startsAfterName: s.startsAfterName, next: null, todo: [], nextMin: 0, unitsTotal: 0, unitsDone: 0, doneToday: [], behind: 0, off: offDaysOf(s.subject), classToday: false, since: '', avgMin: s.avgLectureMin, avgUnitMin: 0 })
       continue
     }
     if (s.listedLectures === 0) continue
@@ -796,9 +808,8 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       const finished = prevDates.sort().pop()
       if (finished) since = since > addDays(finished, 1) ? since : addDays(finished, 1)
     }
-    const days = todayISO >= since ? diffDays(since, todayISO) + 1 : 0 // days from `since` to today, inclusive
-    const owed = Math.max(0, days - done.length)
-    const behind = Math.max(0, owed - (doneToday.length >= 1 ? 0 : 1)) // today's own lecture is not "behind" yet
+    const off = offDaysOf(s.subject)
+    const behind = Math.min(todo.length, lecturesBehind({ since, today: todayISO, off, done: done.length, doneToday: doneToday.length }))
     out.push({
       subject: s.subject,
       locked: false,
@@ -809,10 +820,153 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       unitsDone: done.length,
       doneToday,
       behind,
+      off,
+      classToday: todo.length > 0 && todayISO >= since && isClassDay(todayISO, off),
       since,
       avgMin: s.avgLectureMin,
       avgUnitMin: units.length ? sum(units.map((u) => unitRemainingMin({ ...u, parts: u.parts.map((p) => ({ ...p, lecture: { ...p.lecture, done: false, pct: undefined } })) }, s.avgLectureMin))) / units.length : 0,
     })
+  }
+  return out
+}
+
+export const offDaysOf = (s: Subject): number[] => s.offDays ?? defaultOffDays(s.id, s.group)
+
+// ---------- Lecture counts (the main thing to track) ----------
+export interface LecturePlan {
+  /** Subjects with a class today. */
+  base: number
+  /** Extra lectures a day while behind (3 a day becomes 4). */
+  extra: number
+  /** Today's target: one per subject with class, plus the extra while there is a backlog. */
+  target: number
+  doneToday: number
+  left: number
+  /** Total days behind across the subjects (one lecture a class day each). */
+  behind: number
+  /** Days to clear the backlog doing `extra` more than the plan every day. */
+  daysToClear: number
+  /** The subject to take the extra lecture from: the most behind. */
+  extraFrom?: Subject
+}
+
+/** The snapshot the reminder server uses to word the backlog push; the app keeps it current. */
+export function buildAlertState(daily: DailyLecture[], settings: Data['settings'], todayISO: string): AlertState {
+  return {
+    updatedAt: new Date().toISOString(),
+    extra: Math.max(0, settings.catchUpExtra ?? 1),
+    subjects: daily
+      .filter((d) => !d.locked)
+      .map((d) => ({ id: d.subject.id, short: d.subject.short, since: d.since, off: d.off, done: d.unitsDone, total: d.unitsTotal, doneToday: d.doneToday.length, doneDate: todayISO })),
+  }
+}
+
+/** Today's lecture target and backlog, from the same snapshot the reminder server reads, so the app and the push agree. */
+export function lecturePlan(daily: DailyLecture[], settings: Data['settings'], todayISO: string): LecturePlan {
+  const state = buildAlertState(daily, settings, todayISO)
+  const s = summarizeBacklog(state, todayISO)
+  const worst = [...s.rows].filter((r) => r.behind > 0).sort((a, b) => b.behind - a.behind)[0]
+  return { base: s.base, extra: Math.max(0, state.extra), target: s.target, doneToday: s.doneToday, left: s.left, behind: s.behind, daysToClear: s.daysToClear, extraFrom: daily.find((d) => d.subject.id === worst?.id)?.subject }
+}
+
+export interface LectureEvent {
+  date: string
+  subjectId: string
+  n: number
+}
+/**
+ * Every lecture finished, with the day it was finished. With a lecture list a lecture counts on the day its last part was ticked;
+ * without one, on the days sessions or +/- marks recorded it. Lectures synced as "already watched" have no date and are left out.
+ */
+export function lectureLog(data: Data): LectureEvent[] {
+  const out: LectureEvent[] = []
+  const listed = new Set(data.chapters.filter((c) => c.lectures?.length).map((c) => c.id))
+  for (const subject of data.subjects) {
+    const chapters = data.chapters.filter((c) => c.subjectId === subject.id)
+    if (chapters.some((c) => c.lectures?.length))
+      for (const u of lectureUnits(chapters)) {
+        const on = unitDoneOn(u)
+        if (on) out.push({ date: on, subjectId: subject.id, n: 1 })
+      }
+  }
+  for (const s of data.sessions) if (s.lecturesCompleted && !(s.chapterId && listed.has(s.chapterId))) out.push({ date: s.date, subjectId: s.subjectId, n: s.lecturesCompleted })
+  for (const c of data.chapters) if (!listed.has(c.id)) for (const m of c.lectureMarks) out.push({ date: m.date, subjectId: c.subjectId, n: m.n })
+  return out.filter((e) => e.n !== 0)
+}
+
+/** Lectures finished in a date range, optionally for one subject. */
+export function lectureCount(log: LectureEvent[], from: string, to: string, subjectId?: string) {
+  return sum(log.filter((e) => e.date >= from && e.date <= to && (!subjectId || e.subjectId === subjectId)).map((e) => e.n))
+}
+
+/** Days with at least one lecture finished, in a row, ending today (or yesterday, if today has none yet). */
+export function lectureStreak(log: LectureEvent[], todayISO: string) {
+  const days = new Set(log.filter((e) => e.n > 0).map((e) => e.date))
+  let cur = 0
+  let d = days.has(todayISO) ? todayISO : addDays(todayISO, -1)
+  while (days.has(d)) {
+    cur++
+    d = addDays(d, -1)
+  }
+  let best = 0
+  let run = 0
+  let prev = ''
+  for (const day of [...days].sort()) {
+    run = prev && addDays(prev, 1) === day ? run + 1 : 1
+    best = Math.max(best, run)
+    prev = day
+  }
+  return { current: cur, best }
+}
+
+/** Lectures finished each day in a range, split by subject. */
+export function lecturesPerDay(log: LectureEvent[], subjects: Subject[], from: string, to: string) {
+  return rangeDays(from, to).map((date) => {
+    const row: Record<string, string | number> = { date, total: 0 }
+    for (const s of subjects) row[s.id] = 0
+    for (const e of log) if (e.date === date) {
+      row[e.subjectId] = Number(row[e.subjectId] ?? 0) + e.n
+      row.total = Number(row.total) + e.n
+    }
+    return row
+  })
+}
+
+export interface LecturePace {
+  subject: Subject
+  left: number
+  /** Lectures a day over the last 14 days. */
+  perDay: number
+  /** When the lectures run out at that pace (null with no recent progress). */
+  finish: string | null
+  /** Lectures a class day needed from tomorrow to finish by the exam. */
+  needed: number
+  onTime: boolean | null
+}
+
+/** Where each subject's lectures end up at the recent pace, against what the exam date needs. */
+export function lecturePace(daily: DailyLecture[], log: LectureEvent[], examISO: string, todayISO: string): LecturePace[] {
+  return daily
+    .filter((d) => !d.locked)
+    .map((d) => {
+      const left = Math.max(0, d.unitsTotal - d.unitsDone)
+      const perDay = lectureCount(log, addDays(todayISO, -13), todayISO, d.subject.id) / 14
+      // The recent pace is per calendar day; convert the days needed into dates.
+      const finish = left === 0 ? null : perDay > 0 ? addDays(todayISO, Math.ceil(left / perDay)) : null
+      const remainingClassDays = Math.max(1, classDaysBetween(addDays(todayISO, 1), examISO, d.off))
+      return { subject: d.subject, left, perDay, finish, needed: left / remainingClassDays, onTime: finish ? finish <= examISO : left === 0 ? true : null }
+    })
+}
+
+/** The lectures someone finished on a day, by subject, in the order taught. */
+export function lecturesFinishedOn(data: Data, date: string): { subject: Subject; title: string }[] {
+  const out: { subject: Subject; title: string }[] = []
+  const listed = new Set(data.chapters.filter((c) => c.lectures?.length).map((c) => c.id))
+  for (const subject of [...data.subjects].sort((a, b) => a.order - b.order)) {
+    const chapters = data.chapters.filter((c) => c.subjectId === subject.id)
+    if (chapters.some((c) => c.lectures?.length))
+      for (const u of lectureUnits(chapters)) if (unitDoneOn(u) === date) out.push({ subject, title: unitTitle(u) })
+    for (const s of data.sessions) if (s.subjectId === subject.id && s.date === date && s.lecturesCompleted && !(s.chapterId && listed.has(s.chapterId))) out.push({ subject, title: `${s.lecturesCompleted} lecture${s.lecturesCompleted > 1 ? 's' : ''}` })
   }
   return out
 }

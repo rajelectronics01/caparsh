@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { HBars } from '../components/charts'
-import { SessionLines } from '../components/SessionLines'
 import { Badge, Button, Card, Empty, Field, PageHeader, Seg, useToast } from '../components/ui'
-import { minutesBySubject, sessionsOn, summarize } from '../lib/analytics'
+import { lectureCount, lecturesFinishedOn, summarize } from '../lib/analytics'
 import { backend } from '../lib/backend'
-import { addDays, fmtDate, fmtDay, fmtHM, timeToMin, today } from '../lib/dates'
+import { addDays, fmtDate, fmtDay, today } from '../lib/dates'
 import { useStore } from '../lib/store'
+import type { Data } from '../lib/types'
 
 export function LinkFriend() {
   const { user, refreshFriends } = useStore()
@@ -55,35 +55,27 @@ export function LinkFriend() {
   )
 }
 
-/** A day on a 24-hour line: one block per timed session, coloured by subject. */
-function DayStrip({ sessions, subjects }: { sessions: ReturnType<typeof sessionsOn>; subjects: { id: string; slot: number; short: string }[] }) {
-  const timed = sessions.filter((s) => s.start && s.end)
+type Range = 'today' | '7' | '30' | 'all'
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+
+/** Lectures one person finished on a day, by subject. */
+function DayLectures({ d, date }: { d: Data; date: string }) {
+  const rows = lecturesFinishedOn(d, date)
+  if (!rows.length) return <p className="text-sm text-ink-3">No lectures finished this day.</p>
   return (
-    <div>
-      <div className="relative h-7 border-2 border-ink bg-surface-2" role="img" aria-label="Study times across the day">
-        {[6, 12, 18].map((h) => (
-          <span key={h} className="absolute inset-y-0 border-l border-dashed border-ink-3" style={{ left: `${(h / 24) * 100}%` }} />
-        ))}
-        {timed.map((s) => {
-          const a = timeToMin(s.start!)
-          let b = timeToMin(s.end!)
-          if (b <= a) b = 1440 // crossing midnight: draw to the end of the day
-          const sub = subjects.find((x) => x.id === s.subjectId)
-          return <span key={s.id} title={`${sub?.short ?? ''} ${s.start}–${s.end}`} className="absolute inset-y-0 border-x border-ink" style={{ left: `${(a / 1440) * 100}%`, width: `${Math.max(0.8, ((b - a) / 1440) * 100)}%`, background: `var(--s${sub?.slot ?? 1})` }} />
-        })}
-      </div>
-      <div className="tnum mt-0.5 flex justify-between text-[10px] text-ink-3">
-        <span>00</span>
-        <span>06</span>
-        <span>12</span>
-        <span>18</span>
-        <span>24</span>
-      </div>
-    </div>
+    <ul className="divide-y-2 divide-ink border-2 border-ink">
+      {rows.map((r, i) => (
+        <li key={i} className="flex items-stretch bg-surface text-ink">
+          <span className="w-3 shrink-0" style={{ background: `var(--s${r.subject.slot})` }} />
+          <div className="min-w-0 flex-1 px-3 py-2">
+            <div className="text-sm font-bold uppercase">{r.subject.short}</div>
+            <div className="text-sm">{r.title}</div>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
-
-type Range = 'today' | '7' | '30' | 'all'
 
 export default function Compare() {
   const { user, data, sum, friends, friendData, refreshFriends } = useStore()
@@ -132,23 +124,20 @@ export default function Compare() {
 
   const me = user?.name ?? 'Me'
   const from = range === 'today' ? t : range === '7' ? addDays(t, -6) : range === '30' ? addDays(t, -29) : '0000-01-01'
-  const mine = minutesBySubject(data, from, t)
-  const theirs = minutesBySubject(fd, from, t)
-  const rows = mine
-    .map((m, i) => ({ subject: m.subject, a: m.minutes, b: theirs.find((x) => x.subject.id === m.subject.id)?.minutes ?? 0, i }))
+  const rows = data.subjects
+    .map((s) => ({ subject: s, a: lectureCount(sum.lectureLog, from, t, s.id), b: lectureCount(fs.lectureLog, from, t, s.id) }))
     .filter((r) => r.a > 0 || r.b > 0)
   const totalA = rows.reduce((x, r) => x + r.a, 0)
   const totalB = rows.reduce((x, r) => x + r.b, 0)
-
-  const logA = sessionsOn(data, date)
-  const logB = sessionsOn(fd, date)
-  const sumMin = (l: typeof logA) => l.reduce((a, s) => a + s.durationMin, 0)
-  const lecturesDone = (s: typeof sum) => s.lecturesTotalDone
+  const unitsOf = (s: typeof sum) => {
+    const act = s.daily.filter((d) => !d.locked)
+    return { done: act.reduce((a, d) => a + d.unitsDone, 0), total: act.reduce((a, d) => a + d.unitsTotal, 0), has: act.length > 0 }
+  }
   const cards = [
-    { name: me, you: true, s: sum, today: sumMin(sessionsOn(data, t)), color: 'var(--p1)', bar: 'var(--pink)' },
-    { name: friend.name, you: false, s: fs, today: sumMin(sessionsOn(fd, t)), color: 'var(--p3)', bar: 'var(--p2)' },
+    { name: me, you: true, s: sum, color: 'var(--p1)' },
+    { name: friend.name, you: false, s: fs, color: 'var(--p3)' },
   ]
-  const lead = cards[0].s.last7.total === cards[1].s.last7.total ? null : cards[0].s.last7.total > cards[1].s.last7.total ? 0 : 1
+  const lead = cards[0].s.lecturesLast7 === cards[1].s.lecturesLast7 ? null : cards[0].s.lecturesLast7 > cards[1].s.lecturesLast7 ? 0 : 1
   const legend = (
     <div className="mb-3 flex flex-wrap gap-4 text-[12.5px] font-bold uppercase">
       <span className="inline-flex items-center gap-1.5">
@@ -164,7 +153,7 @@ export default function Compare() {
 
   return (
     <>
-      <PageHeader title="Compare" sub={`You and ${friend.name}. Updates by itself every 15 seconds.`}>
+      <PageHeader title="Compare" sub={`You and ${friend.name}, by lectures. Updates by itself every 15 seconds.`}>
         {friends.length > 1 && (
           <select className="inp w-auto!" aria-label="Friend" value={friend.id} onChange={(e) => setFid(e.target.value)}>
             {friends.map((f) => (
@@ -177,44 +166,47 @@ export default function Compare() {
       </PageHeader>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        {cards.map((c, i) => (
-          <section key={i} className="hard border-2 border-ink p-4 text-[var(--on-color)]" style={{ background: c.color }}>
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="truncate text-lg font-bold">
-                {c.name}
-                {c.you ? ' (you)' : ''}
-              </h2>
-              {lead === i && <Badge tone="good">Ahead this week</Badge>}
-            </div>
-            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3">
-              {[
-                ['Today', fmtHM(c.today)],
-                ['Last 7 days', fmtHM(c.s.last7.total)],
-                ['Streak', `${c.s.streak.current} ${c.s.streak.current === 1 ? 'day' : 'days'}`],
-                ['Syllabus', `${c.s.comp.overall.toFixed(1)}%`],
-                ['Lectures done', `${lecturesDone(c.s)}`],
-                ['Behind pace', `${c.s.lecturesBehind}`],
-              ].map(([k, v]) => (
-                <div key={k}>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide opacity-75">{k}</dt>
-                  <dd className="tnum text-xl font-bold">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))}
+        {cards.map((c, i) => {
+          const u = unitsOf(c.s)
+          return (
+            <section key={i} className="hard border-2 border-ink p-4 text-[var(--on-color)]" style={{ background: c.color }}>
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="truncate text-lg font-bold">
+                  {c.name}
+                  {c.you ? ' (you)' : ''}
+                </h2>
+                {lead === i && <Badge tone="good">Ahead this week</Badge>}
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3">
+                {[
+                  ['Today', u.has ? `${c.s.plan.doneToday} / ${c.s.plan.target}` : `${c.s.lecturesToday}`],
+                  ['Last 7 days', `${c.s.lecturesLast7}`],
+                  ['Days in a row', `${c.s.lectureStreak.current}`],
+                  ['Behind', u.has ? plural(c.s.plan.behind, 'day') : '—'],
+                  ['Watched', u.has ? `${u.done} of ${u.total}` : `${c.s.lecturesTotalDone}`],
+                  ['Syllabus', `${c.s.comp.overall.toFixed(1)}%`],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="text-[11px] font-bold uppercase tracking-wide opacity-75">{k}</dt>
+                    <dd className="tnum text-xl font-bold">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )
+        })}
       </div>
 
-      <Card className="mt-4" title="Hours by subject" sub={`${me} ${fmtHM(totalA)} · ${friend.name} ${fmtHM(totalB)}`} action={<Seg value={range} onChange={setRange} options={[{ id: 'today', label: 'Today' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }, { id: 'all', label: 'All' }]} />}>
+      <Card className="mt-4" title="Lectures by subject" sub={`${me} ${totalA} · ${friend.name} ${totalB}`} action={<Seg value={range} onChange={setRange} options={[{ id: 'today', label: 'Today' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }, { id: 'all', label: 'All' }]} />}>
         {legend}
         <HBars
-          fmt={fmtHM}
+          fmt={(v) => `${v}`}
           rows={rows.map((r) => ({ key: r.subject.id, label: r.subject.short, value: r.a, color: 'var(--pink)', value2: r.b, color2: 'var(--p3)' }))}
-          empty={<Empty title="No study logged in this period">Neither of you has logged time for {range === 'today' ? 'today' : 'this range'} yet.</Empty>}
+          empty={<Empty title="No lectures finished in this period">Neither of you has finished a lecture {range === 'today' ? 'today' : 'in this range'} yet.</Empty>}
         />
       </Card>
 
-      <Card className="mt-4" title="Study log" sub="Who studied what, and when">
+      <Card className="mt-4" title="Lecture log" sub="Who finished which lectures">
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Button aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>
             ←
@@ -234,18 +226,15 @@ export default function Compare() {
         </div>
         <div className="grid gap-6 md:grid-cols-2">
           {[
-            { name: me + ' (you)', d: data, log: logA },
-            { name: friend.name, d: fd, log: logB },
+            { name: me + ' (you)', d: data },
+            { name: friend.name, d: fd },
           ].map((c) => (
             <div key={c.name}>
               <div className="mb-2 flex items-baseline justify-between gap-2">
                 <h3 className="truncate text-sm font-bold">{c.name}</h3>
-                <span className="tnum text-lg font-bold">{fmtHM(sumMin(c.log))}</span>
+                <span className="tnum text-lg font-bold">{plural(lecturesFinishedOn(c.d, date).length, 'lecture')}</span>
               </div>
-              <DayStrip sessions={c.log} subjects={c.d.subjects} />
-              <div className="mt-3">
-                <SessionLines sessions={c.log} subjects={c.d.subjects} chapters={c.d.chapters} empty="Nothing logged this day." />
-              </div>
+              <DayLectures d={c.d} date={date} />
             </div>
           ))}
         </div>

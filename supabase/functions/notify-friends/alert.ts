@@ -11,8 +11,13 @@ export const fmtDuration = (min: number) => {
   return r === 0 ? `${h}h` : `${h}h ${r}m`
 }
 
-export function buildAlert(senderName: string, subject: string, minutes: number) {
+export function buildAlert(senderName: string, subject: string, minutes: number, lecture?: { count?: number; topic?: string }) {
   const name = senderName.trim() || 'Your friend'
+  // Lectures are what counts now: a log with no time is worded by the lecture finished.
+  if (!(minutes > 0)) {
+    const what = (lecture?.topic ?? '').trim() || `${lecture?.count && lecture.count > 1 ? lecture.count : 'a'} lecture${lecture?.count && lecture.count > 1 ? 's' : ''}`
+    return { title: `${name} finished a lecture`, body: `${name} finished ${what} of ${subject}. Tum bhi padho, warna tum gaye!` }
+  }
   return {
     title: `${name} just studied`,
     body: `${name} did ${subject} for ${fmtDuration(minutes)}. Tum bhi padho, warna tum gaye!`,
@@ -35,8 +40,12 @@ export interface SessionPayload {
   date?: unknown
   subjectId?: unknown
   durationMin?: unknown
+  lecturesCompleted?: unknown
+  topic?: unknown
 }
 /** Whether the saved session is worth telling friends about. */
 export function isAlertable(s: SessionPayload | null | undefined, now = new Date()) {
-  return !!s && typeof s.subjectId === 'string' && typeof s.durationMin === 'number' && s.durationMin > 0 && isFresh(s.date, now)
+  const timed = typeof s?.durationMin === 'number' && s.durationMin > 0
+  const lectures = typeof s?.lecturesCompleted === 'number' && s.lecturesCompleted > 0
+  return !!s && typeof s.subjectId === 'string' && (timed || lectures) && isFresh(s.date, now)
 }

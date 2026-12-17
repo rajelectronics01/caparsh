@@ -1,12 +1,51 @@
 import { useMemo, useState } from 'react'
-import { tickLectures, toggleLecture } from '../lib/actions'
+import { setWatched, tickLectures, toggleLecture } from '../lib/actions'
 import { fmtHM, today } from '../lib/dates'
 import { lectureUnits, unitDone, unitTitle, watchOrder } from '../lib/lectureLists'
+import { num } from './ui'
 import type { Chapter } from '../lib/types'
 import { Button, Seg, cx } from './ui'
 
 /** A subject's lectures in the order the faculty teaches them, starting at lecture 1, with the next one up front. */
-export function WatchOrder({ chapters, onChange }: { chapters: Chapter[]; onChange: (c: Chapter) => void }) {
+/** Enter where you really are: "I have watched N lectures". Ticks the first N, unticks the rest. */
+function FixProgress({ chapters, onSync }: { chapters: Chapter[]; onSync: (cs: Chapter[]) => void }) {
+  const units = useMemo(() => lectureUnits(chapters), [chapters])
+  const current = units.filter(unitDone).length
+  const [open, setOpen] = useState(false)
+  const [val, setVal] = useState(String(current))
+  const n = Math.max(0, Math.min(units.length, Math.round(num(val))))
+  const preview = useMemo(() => setWatched(chapters, n), [chapters, n])
+  const last = units[n - 1]
+  if (!open)
+    return (
+      <Button size="sm" onClick={() => (setVal(String(current)), setOpen(true))}>
+        Fix my progress
+      </Button>
+    )
+  return (
+    <div className="mb-4 border-2 border-ink bg-surface-2 p-3">
+      <div className="text-xs font-bold uppercase tracking-wide">How many lectures have you really watched?</div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input aria-label="Lectures watched so far" type="number" min="0" max={units.length} inputMode="numeric" className="inp tnum w-24" value={val} onChange={(e) => setVal(e.target.value)} />
+        <span className="text-sm text-ink-2">of {units.length}</span>
+        {last && <span className="text-sm">up to <span className="font-bold">{unitTitle(last)}</span></span>}
+      </div>
+      <p className="mt-2 text-xs text-ink-2" aria-live="polite">
+        {preview.ticked === 0 && preview.unticked === 0 ? 'Already matches.' : `This ticks ${preview.ticked} lecture${preview.ticked === 1 ? '' : 's'}${preview.unticked ? ` and unticks ${preview.unticked}` : ''}. Lectures set this way count towards progress and backlog but not towards a day's count.`}
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Button variant="primary" disabled={preview.ticked === 0 && preview.unticked === 0} onClick={() => (onSync(preview.chapters), setOpen(false))}>
+          Apply
+        </Button>
+        <Button variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+export function WatchOrder({ chapters, onChange, onSync }: { chapters: Chapter[]; onChange: (c: Chapter) => void; onSync?: (cs: Chapter[]) => void }) {
   const [show, setShow] = useState<'next' | 'all'>('next')
   const rows = useMemo(() => watchOrder(chapters), [chapters])
   const next = rows.find((r) => !r.lecture.done)
@@ -53,6 +92,7 @@ export function WatchOrder({ chapters, onChange }: { chapters: Chapter[]; onChan
       ) : (
         <p className="mb-4 border-2 border-ink bg-[var(--p4)] p-3 text-sm font-bold text-[var(--on-color)]">All {rows.length} lectures watched.</p>
       )}
+      {onSync && <FixProgress chapters={chapters} onSync={onSync} />}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <span className="tnum text-sm text-ink-2">
           {doneCount} of {rows.length} watched

@@ -43,9 +43,18 @@ Reminders are sent by Supabase, not by the website host:
 
 On each phone: open the site, add it to the Home Screen, open it from the Home Screen icon, then *Menu → Settings → Daily alerts → Enable alerts on this device*. On iPhone this works only from the Home Screen icon (iOS 16.4 or later), not from a Safari tab.
 
-## Daily lecture plan
+## Daily lecture plan (lectures, not hours)
 
-Every day: one lecture from each Group 1 subject. A "lecture" is all its recordings: Advanced Accounting lecture 01 is Part 1 + Part 2 (a few have three), a Direct Tax Day can be two parts, a Law lecture is one. The home screen's Today's lectures card shows the next lecture per subject with the combined time, a Log it button that pre-selects every part, a Done today tick, and how many days behind you are (counted from the preparation start; GST counts from the day after Direct Tax is finished). Catch-up lectures appear in the Backlog Manager. The grouping is in `unitOf` in `src/lib/lectureLists.ts`; the plan is `dailyLectures` in `src/lib/analytics.ts`.
+The app counts lectures, not study time. Every class day you owe one lecture from each Group 1 subject, so the target is 3 a day (one each for Advanced Accounting, Law and Direct Tax). While you are behind it is 4 (3 + 1 to catch up; the extra is a setting). A "lecture" is all its recordings: Advanced Accounting lecture 01 is Part 1 + Part 2 (a few have three), a Direct Tax Day can be two parts, a Law lecture is one.
+
+- **Class days:** Sundays have no class for Advanced Accounting, Direct Tax and GST; Law is taught every day. Days off are set per subject (Subjects → Edit → No class on). On a Sunday only Law is due, so the target is 1 (2 while behind).
+- **Backlog:** one lecture is due on each class day since the preparation start; the backlog is the lectures you are behind, shown as days. Today's own lecture is "to do", not "behind".
+- **Home:** today's count against the target, a ✓ Done button per subject, the backlog per subject, how many days to clear it at the catch-up rate, and the pace to finish before the exam.
+- **Marking lectures:** ✓ Done (one tap, all parts), or Mark lectures done to choose lectures. Study time is optional and not needed.
+- **Fix my progress:** Lecture Tracker → a subject → Fix my progress: "I have watched N lectures" ticks the first N and unticks the rest.
+- **Backlog alerts:** the reminder push says how many days behind you are, per subject, and how many lectures are left today. It stays quiet once today's target is done and nothing is behind. Switch it off in Settings.
+
+How it fits together: `unitOf` and `lectureUnits` in `src/lib/lectureLists.ts` group recordings into lectures; `supabase/functions/remind/classdays.ts` and `backlog.ts` are the counting rules, shared by the app and the reminder server so both give the same numbers; `dailyLectures` and `lecturePlan` in `src/lib/analytics.ts` build today's plan. The app saves a small snapshot of these numbers in your settings (`alertState`) so the server can word the push even when the app has not been opened for days.
 
 ## Friend alerts
 

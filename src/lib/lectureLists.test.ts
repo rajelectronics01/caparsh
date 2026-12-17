@@ -465,7 +465,7 @@ describe('the daily Group 1 plan', () => {
     const d = load()
     const s = summarize(d, '2026-11-18')
     const item = s.backlog.find((b) => b.key === 'daily-aa')!
-    expect(item.title).toBe('Adv Acc: 2 lectures behind the one-a-day plan')
+    expect(item.title).toBe('Adv Acc: 2 days behind')
     const units2 = lectureUnits(d.chapters.filter((c) => c.subjectId === 'aa')).slice(0, 2)
     expect(item.minutes).toBeCloseTo(units2.reduce((a, u) => a + unitRemainingMin(u, 83), 0), 0)
     expect(s.backlog.some((b) => b.key === 'lec-aa')).toBe(false) // no second, target-date item for it

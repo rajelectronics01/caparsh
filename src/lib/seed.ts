@@ -6,10 +6,10 @@ import type { Chapter, Rec, Settings, Subject } from './types'
 // September 2027 and January 2028; its Chapter 3 (Heads of Income) is tracked as its five units.
 // Every name, count and faculty stays editable in the app.
 const SUBJECTS: Omit<Subject, 'order'>[] = [
-  { id: 'aa', name: 'Advanced Accounting', short: 'Adv Acc', paper: 1, paperName: 'Advanced Accounting', group: 1, faculty: 'Akash Kandoi Sir', slot: 1, avgLectureMin: 180 },
-  { id: 'law', name: 'Corporate and Other Laws', short: 'Law', paper: 2, paperName: 'Corporate and Other Laws', group: 1, faculty: 'Shubham Singhal Sir', slot: 2, avgLectureMin: 150 },
-  { id: 'dt', name: 'Income Tax (Direct Tax)', short: 'DT', paper: 3, paperName: 'Taxation', group: 1, faculty: 'BB Sir', slot: 3, avgLectureMin: 165 },
-  { id: 'gst', name: 'GST (Indirect Tax)', short: 'GST', paper: 3, paperName: 'Taxation', group: 1, faculty: 'To be decided', slot: 4, avgLectureMin: 150, startsAfter: 'dt' },
+  { id: 'aa', name: 'Advanced Accounting', short: 'Adv Acc', paper: 1, paperName: 'Advanced Accounting', group: 1, faculty: 'Akash Kandoi Sir', slot: 1, avgLectureMin: 180, offDays: [0] },
+  { id: 'law', name: 'Corporate and Other Laws', short: 'Law', paper: 2, paperName: 'Corporate and Other Laws', group: 1, faculty: 'Shubham Singhal Sir', slot: 2, avgLectureMin: 150, offDays: [] },
+  { id: 'dt', name: 'Income Tax (Direct Tax)', short: 'DT', paper: 3, paperName: 'Taxation', group: 1, faculty: 'BB Sir', slot: 3, avgLectureMin: 165, offDays: [0] },
+  { id: 'gst', name: 'GST (Indirect Tax)', short: 'GST', paper: 3, paperName: 'Taxation', group: 1, faculty: 'To be decided', slot: 4, avgLectureMin: 150, startsAfter: 'dt', offDays: [0] },
   { id: 'cma', name: 'Cost and Management Accounting', short: 'Costing', paper: 4, paperName: 'Cost and Management Accounting', group: 2, faculty: 'To be decided', slot: 5, avgLectureMin: 150 },
   { id: 'audit', name: 'Auditing and Ethics', short: 'Audit', paper: 5, paperName: 'Auditing and Ethics', group: 2, faculty: 'To be decided', slot: 6, avgLectureMin: 150 },
   { id: 'fm', name: 'Financial Management', short: 'FM', paper: 6, paperName: 'FM and SM', group: 2, faculty: 'To be decided', slot: 7, avgLectureMin: 150 },
@@ -145,11 +145,16 @@ export function defaultSettings(): Settings {
     requiredRevisions: 1,
     focus: 'lectures',
     friendAlerts: true,
+    catchUpExtra: 1,
+    backlogAlerts: true,
     collegeDays: [1, 2, 3, 4, 5, 6],
     collegeStart: '09:00',
     collegeEnd: '14:00',
     homeBy: '15:00',
-    reminders: [{ id: 'r1', time: '16:00', label: 'Start today’s study block', enabled: true }],
+    reminders: [
+      { id: 'r1', time: '16:00', label: 'Time for today’s lectures', enabled: true },
+      { id: 'r2', time: '21:00', label: 'Lectures check before bed', enabled: true },
+    ],
     seeded: true,
   }
 }

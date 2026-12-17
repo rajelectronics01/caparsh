@@ -142,11 +142,11 @@ export function HBars({ rows, max, fmt, empty }: { rows: { key: string; label: s
 }
 
 /** Study consistency calendar: one cell per day, columns are weeks (Mon to Sun). */
-export function Heatmap({ minutes, from, to }: { minutes: Map<string, number>; from: string; to: string }) {
+export function Heatmap({ minutes, from, to, kind = 'time' }: { minutes: Map<string, number>; from: string; to: string; kind?: 'time' | 'lectures' }) {
   const start = weekStart(from)
   const weeks: string[][] = []
   for (let w = start; w <= to; w = addDays(w, 7)) weeks.push(Array.from({ length: 7 }, (_, i) => addDays(w, i)))
-  const level = (m: number) => (m <= 0 ? 0 : m < 120 ? 1 : m < 240 ? 2 : m < 360 ? 3 : 4)
+  const level = (m: number) => (kind === 'lectures' ? Math.min(4, Math.max(0, Math.round(m))) : m <= 0 ? 0 : m < 120 ? 1 : m < 240 ? 2 : m < 360 ? 3 : 4)
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
   return (
     <div>
@@ -168,7 +168,7 @@ export function Heatmap({ minutes, from, to }: { minutes: Map<string, number>; f
                 {w.map((d) => {
                   const out = d < from || d > to
                   const m = minutes.get(d) ?? 0
-                  return <span key={d} title={out ? '' : `${fmtDate(d)}: ${m > 0 ? fmtHM(m) : 'no study logged'}`} className="size-[13px]" style={{ background: out ? 'transparent' : `var(--h${level(m)})`, outline: out ? undefined : '1px solid var(--ink)' }} data-dow={dow(d)} />
+                  return <span key={d} title={out ? '' : `${fmtDate(d)}: ${kind === 'lectures' ? (m > 0 ? `${m} lecture${m === 1 ? '' : 's'}` : 'no lectures') : m > 0 ? fmtHM(m) : 'no study logged'}`} className="size-[13px]" style={{ background: out ? 'transparent' : `var(--h${level(m)})`, outline: out ? undefined : '1px solid var(--ink)' }} data-dow={dow(d)} />
                 })}
               </div>
             )
@@ -176,12 +176,12 @@ export function Heatmap({ minutes, from, to }: { minutes: Map<string, number>; f
         </div>
       </div>
       <div className="mt-2 flex items-center gap-1.5 text-xs text-ink-3">
-        <span>0h</span>
+        <span>{kind === 'lectures' ? '0' : '0h'}</span>
         {[0, 1, 2, 3, 4].map((l) => (
           <span key={l} className="size-[13px] rounded-[3px]" style={{ background: `var(--h${l})` }} />
         ))}
-        <span>6h+</span>
-        <span className="ml-2">Steps: under 2h, 2–4h, 4–6h, 6h+</span>
+        <span>{kind === 'lectures' ? '4+' : '6h+'}</span>
+        <span className="ml-2">{kind === 'lectures' ? 'Lectures finished that day' : 'Steps: under 2h, 2–4h, 4–6h, 6h+'}</span>
       </div>
     </div>
   )

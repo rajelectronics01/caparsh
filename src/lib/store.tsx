@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { chapterStats, completion, subjectStats, summarize, type Summary } from './analytics'
+import { buildAlertState, chapterStats, completion, subjectStats, summarize, type Summary } from './analytics'
 import { backend, type RecKey } from './backend'
 import { today } from './dates'
 import { defaultSettings, emptyRevisions, seedRecords } from './seed'
@@ -255,6 +255,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     const cur = data.snapshots.find((s) => s.id === t)
     if (!cur || JSON.stringify(cur) !== JSON.stringify(snap)) recs.push({ collection: 'snapshots', id: t, data: snap })
+    // The reminder server words the backlog push from this snapshot, so keep it in step with the lectures.
+    const alert = buildAlertState(sum.daily, data.settings, t)
+    if (alert.subjects.length) {
+      const strip = (x?: typeof alert) => (x ? JSON.stringify({ ...x, updatedAt: '' }) : '')
+      if (strip(data.settings.alertState) !== strip(alert)) recs.push({ collection: 'settings', id: 'settings', data: { ...data.settings, alertState: alert } })
+    }
     if (recs.length) putMany(recs)
   }, [sum, status, data.snapshots, data.subjects.length, putMany])
 

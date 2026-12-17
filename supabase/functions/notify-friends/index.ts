@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
   const { data: subj } = await sb.from('records').select('data').eq('user_id', sender).eq('collection', 'subjects').eq('id', String(body.data!.subjectId)).maybeSingle()
   const subjData = subj?.data as { short?: string; name?: string } | undefined
   const subjectName = subjData?.short || subjData?.name || 'a subject'
-  const alert = buildAlert(prof?.display_name ?? '', subjectName, body.data!.durationMin as number)
+  const alert = buildAlert(prof?.display_name ?? '', subjectName, Number(body.data!.durationMin) || 0, { count: Number(body.data!.lecturesCompleted) || 0, topic: typeof body.data!.topic === 'string' ? body.data!.topic : '' })
 
   const result = { ok: true, friends: friendIds.length, sent: 0, throttled: 0, off: 0, noDevice: 0, removed: 0, failures: [] as string[] }
   for (const friend of friendIds) {

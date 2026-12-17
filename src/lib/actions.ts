@@ -1,4 +1,5 @@
 import { today } from './dates'
+import { lectureUnits } from './lectureLists'
 import type { Chapter, RevisionEntry } from './types'
 
 /**
@@ -59,4 +60,36 @@ export function tickLectures(ch: Chapter, ids: string[], date: string): Chapter 
   if (!ch.lectures?.length || !ids.length) return ch
   const set = new Set(ids)
   return { ...ch, lectures: ch.lectures.map((l) => (set.has(l.id) && !l.done ? { ...l, done: true, pct: undefined, doneAt: date } : l)) }
+}
+
+/**
+ * Set how many lectures of a subject are watched: the first `n` lectures (all their parts) are ticked and the rest are not.
+ * Lectures ticked this way have no date, so they count towards progress and the backlog but not towards a day's lecture count.
+ */
+export function setWatched(chapters: Chapter[], n: number): { chapters: Chapter[]; ticked: number; unticked: number } {
+  const units = lectureUnits(chapters)
+  const target = Math.max(0, Math.min(units.length, Math.round(n)))
+  const changed = new Map<string, Chapter>()
+  let ticked = 0
+  let unticked = 0
+  units.forEach((u, i) => {
+    const should = i < target
+    let touched = false
+    for (const p of u.parts) {
+      if (p.lecture.done === should) continue
+      const ch = changed.get(p.chapter.id) ?? { ...p.chapter, lectures: p.chapter.lectures!.map((l) => ({ ...l })) }
+      const l = ch.lectures!.find((x) => x.id === p.lecture.id)!
+      if (should) {
+        l.done = true
+        l.pct = undefined
+      } else {
+        l.done = false
+        l.doneAt = undefined
+      }
+      changed.set(ch.id, ch)
+      touched = true
+    }
+    if (touched) should ? ticked++ : unticked++
+  })
+  return { chapters: [...changed.values()], ticked, unticked }
 }

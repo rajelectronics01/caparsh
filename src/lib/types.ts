@@ -1,3 +1,4 @@
+import type { AlertState } from '../../supabase/functions/remind/backlog'
 export type Activity = 'lecture' | 'self' | 'practice' | 'revision' | 'mock' | 'rtp'
 export const ACTIVITIES: { id: Activity; label: string }[] = [
   { id: 'lecture', label: 'Recorded lecture' },
@@ -25,6 +26,8 @@ export interface Subject {
   lectureTargetDate?: string // finish lectures by (drives the pace backlog)
   /** Subject id whose lectures must be finished before this one starts (GST after Direct Tax). */
   startsAfter?: string
+  /** Weekdays with no class (0 = Sunday). Default: Sundays off, except Law. */
+  offDays?: number[]
 }
 
 export interface RevisionEntry {
@@ -150,6 +153,12 @@ export interface Settings {
   focus: 'lectures' | 'full'
   /** Get a push alert when a linked friend logs study. Needs alerts enabled on the device. */
   friendAlerts: boolean
+  /** Extra lectures a day while behind: 3 a day becomes 4. */
+  catchUpExtra: number
+  /** Put the backlog in the reminder push notifications. */
+  backlogAlerts: boolean
+  /** Snapshot the reminder server reads to word the backlog push. Kept up to date by the app. */
+  alertState?: AlertState
   collegeDays: number[] // 0=Sun..6=Sat
   collegeStart: string
   collegeEnd: string

@@ -3,6 +3,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
 
+import { backlogMessage, type AlertState } from './backlog.ts'
 import { dueReminders, localNow, type Sub } from './due.ts'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -22,20 +23,32 @@ Deno.serve(async (req) => {
   const test = new URL(req.url).searchParams.get('test') === '1'
   const now = new Date()
   let sentCount = 0
+  let skipped = 0
   let removed = 0
   const failures: string[] = []
   for (const sub of (subs ?? []) as Sub[]) {
     const { due, date } = test ? { due: [{ id: 'test', time: '', label: 'Test alert from the server', enabled: true }], date: localNow(sub.tz || 'Asia/Kolkata', now).date } : dueReminders(sub, now)
     if (!due.length) continue
     const { data: st } = await sb.from('records').select('data').eq('user_id', sub.user_id).eq('collection', 'settings').eq('id', 'settings').maybeSingle()
-    const exam = (st?.data as { examDate?: string } | undefined)?.examDate
+    const settings = st?.data as { examDate?: string; backlogAlerts?: boolean; alertState?: AlertState } | undefined
+    const exam = settings?.examDate
     const left = exam ? Math.round((Date.parse(exam) - Date.parse(date)) / 86400000) : 0
     let gone = false
     for (const r of due) {
+      // The reminder carries the lecture backlog and what is left today; with no backlog and today's target done it stays quiet.
+      let body = `${r.label}${left > 0 ? ` · ${left} days to the exam` : ''}`
+      if (!test && settings?.backlogAlerts !== false && settings?.alertState?.subjects?.length) {
+        const m = backlogMessage(r.label, settings.alertState, date)
+        if (m === null) {
+          skipped++
+          continue
+        }
+        body = m
+      }
       try {
         await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          JSON.stringify({ title: 'Parsh CA Tracker', body: `${r.label}${left > 0 ? ` · ${left} days to the exam` : ''}`, tag: `rem-${r.id}-${date}`, url: '/' }),
+          JSON.stringify({ title: 'Parsh CA Tracker', body, tag: `rem-${r.id}-${date}`, url: '/' }),
           { TTL: 1800 },
         )
         sentCount++
@@ -53,5 +66,5 @@ Deno.serve(async (req) => {
       await sb.from('push_subscriptions').update({ sent: [...keep, ...due.map((r) => `${date}|${r.id}`)] }).eq('endpoint', sub.endpoint)
     }
   }
-  return json({ ok: true, subscriptions: subs?.length ?? 0, sent: sentCount, removed, failures })
+  return json({ ok: true, subscriptions: subs?.length ?? 0, sent: sentCount, skipped, removed, failures })
 })

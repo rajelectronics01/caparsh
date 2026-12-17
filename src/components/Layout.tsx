@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useOutletContext } from 'react-router-dom'
 import { backend } from '../lib/backend'
-import { minToTime, toISO } from '../lib/dates'
 import { useReminders } from '../lib/notify'
 import { useStore } from '../lib/store'
 import type { Session } from '../lib/types'
@@ -65,67 +64,6 @@ function SyncChip() {
       <span className={cx('size-2.5 border border-ink', offline ? 'bg-bad-soft' : sync.pending ? 'bg-warn-soft' : 'bg-good-soft')} />
       {label}
     </span>
-  )
-}
-
-/** Stopwatch that survives reloads; stopping it opens the session form with the times filled in. */
-function StudyTimer({ onStop }: { onStop: (s: Partial<Session>) => void }) {
-  const [start, setStart] = useState<number | null>(() => Number(localStorage.getItem('pct.timer')) || null)
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (!start) return
-    const t = setInterval(() => tick((x) => x + 1), 1000)
-    return () => clearInterval(t)
-  }, [start])
-  if (!start)
-    return (
-      <Button
-        size="sm"
-        onClick={() => {
-          const now = Date.now()
-          localStorage.setItem('pct.timer', String(now))
-          setStart(now)
-        }}
-      >
-        ▶ <span className="max-sm:hidden">Start </span>timer
-      </Button>
-    )
-  const sec = Math.floor((Date.now() - start) / 1000)
-  const hh = String(Math.floor(sec / 3600)).padStart(2, '0')
-  const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0')
-  const ss = String(sec % 60).padStart(2, '0')
-  return (
-    <div className="inline-flex items-center gap-2">
-      <span className="tnum border-2 border-ink bg-hi px-2.5 py-1 text-sm font-bold text-hi-ink" aria-label="Elapsed study time">
-        {hh}:{mm}:{ss}
-      </span>
-      <Button
-        size="sm"
-        variant="primary"
-        onClick={() => {
-          const s = new Date(start)
-          const e = new Date()
-          localStorage.removeItem('pct.timer')
-          setStart(null)
-          const mins = Math.max(1, Math.round((e.getTime() - s.getTime()) / 60000))
-          const startMin = s.getHours() * 60 + s.getMinutes()
-          onStop({ date: toISO(s), start: minToTime(startMin), end: minToTime(startMin + mins) })
-        }}
-      >
-        ■ Stop
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label="Discard timer"
-        onClick={() => {
-          localStorage.removeItem('pct.timer')
-          setStart(null)
-        }}
-      >
-        ✕
-      </Button>
-    </div>
   )
 }
 
@@ -235,9 +173,8 @@ export function Layout() {
             <SyncChip />
           </div>
           <div className="ml-auto flex shrink-0 items-center justify-end gap-2">
-            <StudyTimer onStop={setQuick} />
-            <Button size="sm" variant="primary" className="max-lg:hidden" onClick={() => setQuick({})}>
-              + Log session
+            <Button size="sm" variant="primary" className="max-sm:text-[11px]" onClick={() => setQuick({})}>
+              ✓ Lectures
             </Button>
             <Button size="sm" variant="ghost" className="max-lg:hidden" aria-label="Toggle dark mode" onClick={() => setTheme(dark ? 'light' : 'dark')} title={`Theme: ${theme}`}>
               {dark ? '☀' : '☾'}
@@ -267,7 +204,7 @@ export function Layout() {
             {i.label}
           </NavLink>
         ))}
-        <button aria-label="Log study" onClick={() => (setOpen(false), setQuick({}))} className="grid min-h-16 place-items-center border-x-2 border-ink bg-hi text-4xl font-bold leading-none text-hi-ink active:bg-ink active:text-bg">
+        <button aria-label="Mark lectures done" onClick={() => (setOpen(false), setQuick({}))} className="grid min-h-16 place-items-center border-x-2 border-ink bg-hi text-4xl font-bold leading-none text-hi-ink active:bg-ink active:text-bg">
           +
         </button>
         <NavLink to="/syllabus" onClick={() => setOpen(false)} className={({ isActive }) => cx(tab, isActive && !open ? 'bg-[var(--p3)] text-[var(--on-color)]' : 'text-ink')}>

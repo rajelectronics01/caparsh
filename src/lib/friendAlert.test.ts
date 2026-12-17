@@ -12,6 +12,13 @@ describe('friend alert message', () => {
   it('falls back when the name is empty', () => {
     expect(buildAlert('  ', 'Law', 40).body).toBe('Your friend did Law for 40m. Tum bhi padho, warna tum gaye!')
   })
+  it('a lecture log with no time is worded by the lecture', () => {
+    const a = buildAlert('Rohan', 'Adv Acc', 0, { count: 1, topic: 'Lecture 02 (2 parts)' })
+    expect(a.title).toBe('Rohan finished a lecture')
+    expect(a.body).toBe('Rohan finished Lecture 02 (2 parts) of Adv Acc. Tum bhi padho, warna tum gaye!')
+    expect(buildAlert('Rohan', 'Law', 0, { count: 3 }).body).toBe('Rohan finished 3 lectures of Law. Tum bhi padho, warna tum gaye!')
+    expect(buildAlert('Rohan', 'Law', 0, { count: 1 }).body).toBe('Rohan finished a lecture of Law. Tum bhi padho, warna tum gaye!')
+  })
   it('formats durations', () => {
     expect([fmtDuration(45), fmtDuration(60), fmtDuration(125)]).toEqual(['45m', '1h', '2h 5m'])
   })
@@ -29,7 +36,8 @@ describe('when an alert is sent', () => {
   })
   it('only for a real session with a subject and time', () => {
     expect(isAlertable({ date: '2026-11-18', subjectId: 'dt', durationMin: 60 }, now)).toBe(true)
-    expect(isAlertable({ date: '2026-11-18', subjectId: 'dt', durationMin: 0 }, now)).toBe(false)
+    expect(isAlertable({ date: '2026-11-18', subjectId: 'dt', durationMin: 0 }, now)).toBe(false) // no time and no lecture
+    expect(isAlertable({ date: '2026-11-18', subjectId: 'dt', durationMin: 0, lecturesCompleted: 1 }, now)).toBe(true) // a lecture with no time counts
     expect(isAlertable({ date: '2026-11-18', durationMin: 60 }, now)).toBe(false)
     expect(isAlertable(null, now)).toBe(false)
   })

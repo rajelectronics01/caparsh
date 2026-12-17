@@ -22,7 +22,7 @@ export function SessionTable({ rows, onEdit, showDate }: { rows: Session[]; onEd
                   <span className="truncate text-sm font-bold uppercase">
                     {sub?.short ?? 'Deleted subject'} · {activityLabel(s.activity)}
                   </span>
-                  <span className="tnum shrink-0 text-base font-bold">{fmtHM(s.durationMin)}</span>
+                  <span className="tnum shrink-0 text-base font-bold">{s.durationMin > 0 ? fmtHM(s.durationMin) : s.lecturesCompleted ? '✓' : '—'}</span>
                 </div>
                 <div className="truncate text-[13px] text-ink-2">{chapter(s.chapterId)?.name ?? 'No specific chapter'}</div>
                 <div className="tnum text-xs text-ink-3">
@@ -78,7 +78,7 @@ export function SessionTable({ rows, onEdit, showDate }: { rows: Session[]; onEd
                     </span>
                   )}
                 </td>
-                <td className="tnum text-right font-medium">{fmtHM(s.durationMin)}</td>
+                <td className="tnum text-right font-medium">{s.durationMin > 0 ? fmtHM(s.durationMin) : s.lecturesCompleted ? '✓ done' : '—'}</td>
                 <td className="tnum text-right text-ink-2">{s.qAttempted ? (s.qCorrect != null ? `${s.qCorrect}/${s.qAttempted} correct` : `${s.qAttempted} attempted`) : '—'}</td>
                 <td className="whitespace-nowrap text-right">
                   <Button size="sm" variant="ghost" onClick={() => onEdit(s)}>
@@ -233,7 +233,9 @@ export default function DailyLog() {
             </Field>
           </div>
           <div className="border-t border-line px-5 py-3 text-sm text-ink-3">
-            {all.length} session{all.length === 1 ? '' : 's'} · {fmtHM(all.reduce((a, s) => a + s.durationMin, 0))}
+            {all.length} entr{all.length === 1 ? 'y' : 'ies'}
+            {all.reduce((a, s) => a + s.durationMin, 0) > 0 ? ` · ${fmtHM(all.reduce((a, s) => a + s.durationMin, 0))} of study time` : ''}
+            {all.reduce((a, s) => a + (s.lecturesCompleted ?? 0), 0) > 0 ? ` · ${all.reduce((a, s) => a + (s.lecturesCompleted ?? 0), 0)} lectures` : ''}
           </div>
           <div className="px-5 pb-5">
             {all.length ? <SessionTable rows={all.slice(0, 300)} onEdit={setForm} showDate /> : <Empty title={data.sessions.length ? 'No sessions match these filters' : 'No sessions logged yet'} />}
