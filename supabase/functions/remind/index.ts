@@ -21,6 +21,9 @@ Deno.serve(async (req) => {
 
   // ?test=1 sends one notification to every registered device straight away (used by "Send test from server").
   const test = new URL(req.url).searchParams.get('test') === '1'
+  // ?dry=1 works out what would be sent (and to whom) without sending or marking anything: used to check the wording.
+  const dry = new URL(req.url).searchParams.get('dry') === '1'
+  const messages: { user: string; body: string }[] = []
   const now = new Date()
   let sentCount = 0
   let skipped = 0
@@ -45,6 +48,10 @@ Deno.serve(async (req) => {
         }
         body = m
       }
+      if (dry) {
+        messages.push({ user: sub.user_id, body })
+        continue
+      }
       try {
         await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
@@ -61,10 +68,10 @@ Deno.serve(async (req) => {
     if (gone) {
       await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint)
       removed++
-    } else if (!test) {
+    } else if (!test && !dry) {
       const keep = (sub.sent ?? []).filter((k) => k.startsWith(`${date}|`))
       await sb.from('push_subscriptions').update({ sent: [...keep, ...due.map((r) => `${date}|${r.id}`)] }).eq('endpoint', sub.endpoint)
     }
   }
-  return json({ ok: true, subscriptions: subs?.length ?? 0, sent: sentCount, skipped, removed, failures })
+  return json({ ok: true, subscriptions: subs?.length ?? 0, sent: sentCount, skipped, removed, failures, ...(dry ? { messages } : {}) })
 })
