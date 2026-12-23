@@ -3,9 +3,95 @@ import { HBars } from '../components/charts'
 import { Badge, Button, Card, Empty, Field, PageHeader, Seg, useToast } from '../components/ui'
 import { lectureCount, lecturesFinishedOn, summarize } from '../lib/analytics'
 import { backend } from '../lib/backend'
-import { addDays, fmtDate, fmtDay, today } from '../lib/dates'
+import { addDays, fmtDate, fmtDay, fmtShort, today } from '../lib/dates'
+import { lectureUnits, unitDone, unitDoneOn, unitTitle, type LectureUnit } from '../lib/lectureLists'
 import { useStore } from '../lib/store'
 import type { Data } from '../lib/types'
+
+/** Which lecture each of you is on, and lecture by lecture where you differ. */
+export function LectureByLecture({ me, friendName, mine, theirs }: { me: string; friendName: string; mine: Data; theirs: Data }) {
+  const subjects = mine.subjects.filter((s) => s.group === 1 && mine.chapters.some((c) => c.subjectId === s.id && c.lectures?.length))
+  const [sid, setSid] = useState(subjects[0]?.id ?? '')
+  const [mode, setMode] = useState<'diff' | 'all'>('diff')
+  const subject = subjects.find((s) => s.id === sid) ?? subjects[0]
+  const view = useMemo(() => {
+    if (!subject) return null
+    const a = lectureUnits(mine.chapters.filter((c) => c.subjectId === subject.id))
+    const bMap = new Map(lectureUnits(theirs.chapters.filter((c) => c.subjectId === subject.id)).map((u) => [u.key, u]))
+    const rows = a.map((u) => ({ key: u.key, title: unitTitle(u), a: u, b: bMap.get(u.key) }))
+    const where = (pick: (r: (typeof rows)[number]) => LectureUnit | undefined) => {
+      const done = rows.filter((r) => { const u = pick(r); return u && unitDone(u) })
+      const next = rows.find((r) => { const u = pick(r); return !u || !unitDone(u) })
+      const lastIdx = done.length ? rows.indexOf(done[done.length - 1]) : -1
+      const skipped = rows.slice(0, lastIdx + 1).filter((r) => { const u = pick(r); return !u || !unitDone(u) })
+      return { last: done.length ? done[done.length - 1] : null, next, skipped, count: done.length }
+    }
+    return { rows, you: where((r) => r.a), them: where((r) => r.b) }
+  }, [mine.chapters, theirs.chapters, subject])
+  if (!subject || !view) return null
+  const shown = mode === 'all' ? view.rows : view.rows.filter((r) => unitDone(r.a) !== (r.b ? unitDone(r.b) : false))
+  const mark = (u: LectureUnit | undefined) => (u && unitDone(u) ? <span className="font-bold">✓{unitDoneOn(u) ? <span className="ml-1 text-[11px] font-normal text-ink-3">{fmtShort(unitDoneOn(u)!)}</span> : null}</span> : <span className="text-ink-3">·</span>)
+  const line = (name: string, w: typeof view.you, color: string) => (
+    <div className="border-2 border-ink p-3" style={{ borderLeftWidth: 8, borderLeftColor: color }}>
+      <div className="text-[11px] font-bold uppercase tracking-wide">{name}</div>
+      <div className="text-sm">
+        {w.last ? (
+          <>
+            Done up to <span className="font-bold">{w.last.title}</span>
+          </>
+        ) : (
+          'Nothing watched yet'
+        )}
+      </div>
+      <div className="text-sm text-ink-2">
+        Next in order: <span className="font-bold">{w.next ? w.next.title : 'all watched'}</span>
+      </div>
+      {w.skipped.length > 0 && <div className="text-xs text-bad">Skipped on the way: {w.skipped.slice(0, 4).map((r) => r.title).join(', ')}{w.skipped.length > 4 ? ` +${w.skipped.length - 4} more` : ''}</div>}
+    </div>
+  )
+  return (
+    <Card className="mt-4" title="Lecture by lecture" sub="Which lecture each of you is on" action={<Seg value={mode} onChange={setMode} options={[{ id: 'diff', label: 'Differences' }, { id: 'all', label: 'All' }]} />}>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {subjects.map((s) => (
+          <button key={s.id} onClick={() => setSid(s.id)} className={`press border-2 border-ink px-3 py-1.5 text-xs font-bold uppercase tracking-wide ${s.id === subject.id ? 'bg-ink text-bg' : 'bg-surface'}`}>
+            {s.short}
+          </button>
+        ))}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {line(`${me} · ${view.you.count} watched`, view.you, 'var(--pink)')}
+        {line(`${friendName} · ${view.them.count} watched`, view.them, 'var(--p3)')}
+      </div>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[22rem] text-left text-sm">
+          <thead>
+            <tr className="border-b-2 border-ink text-[11px] font-bold uppercase tracking-wide">
+              <th className="py-2 pr-3">Lecture</th>
+              <th className="px-3 py-2">{me}</th>
+              <th className="px-3 py-2">{friendName}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => (
+              <tr key={r.key} className="border-b border-ink/30">
+                <td className="py-2 pr-3">{r.title}</td>
+                <td className="tnum px-3 py-2">{mark(r.a)}</td>
+                <td className="tnum px-3 py-2">{mark(r.b)}</td>
+              </tr>
+            ))}
+            {shown.length === 0 && (
+              <tr>
+                <td colSpan={3} className="py-4 text-ink-3">
+                  You are level on every lecture of this subject.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  )
+}
 
 export function LinkFriend() {
   const { user, refreshFriends } = useStore()
@@ -251,6 +337,8 @@ export default function Compare() {
           </table>
         </div>
       </Card>
+
+      <LectureByLecture me={me} friendName={friend.name} mine={data} theirs={fd} />
 
       <Card className="mt-4" title="Lectures by subject" sub={`${me} ${totalA} · ${friend.name} ${totalB}`} action={<Seg value={range} onChange={setRange} options={[{ id: 'today', label: 'Today' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }, { id: 'all', label: 'All' }]} />}>
         {legend}
