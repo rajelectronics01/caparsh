@@ -6,8 +6,11 @@ import { seedRecords } from './seed'
 import { assemble } from './store'
 import { backlogMessage } from '../../supabase/functions/remind/backlog'
 
+/** The one-a-day rules are tested without finish-by dates; schedule.test.ts covers the dates. */
+const noDates = <T extends { subjects: { lectureTargetDate?: string }[] }>(d: T): T => ({ ...d, subjects: d.subjects.map((x) => ({ ...x, lectureTargetDate: undefined })) })
+
 const loaded = () => {
-  const d = assemble(seedRecords())
+  const d = noDates(assemble(seedRecords()))
   for (const k of ['aa', 'law', 'dt'] as const) {
     const plan = planListImport(d, k)
     d.chapters = [...d.chapters.map((c) => plan.chapters.find((x) => x.id === c.id) ?? c), ...plan.chapters.filter((x) => !d.chapters.some((c) => c.id === x.id))]
@@ -26,12 +29,12 @@ const row = (d: ReturnType<typeof loaded>, today: string, id: string) => summari
 
 describe('class days per subject', () => {
   it('Adv Acc, DT and GST have Sundays off; Law is every day', () => {
-    const d = assemble(seedRecords())
+    const d = noDates(assemble(seedRecords()))
     const off = Object.fromEntries(d.subjects.filter((s) => s.group === 1).map((s) => [s.id, offDaysOf(s)]))
     expect(off).toEqual({ aa: [0], law: [], dt: [0], gst: [0] })
   })
   it('an older account with no setting still gets the default', () => {
-    const d = assemble(seedRecords())
+    const d = noDates(assemble(seedRecords()))
     const aa = { ...d.subjects.find((s) => s.id === 'aa')!, offDays: undefined }
     expect(offDaysOf(aa)).toEqual([0])
     expect(offDaysOf({ ...aa, offDays: [0, 6] })).toEqual([0, 6]) // an edited setting wins

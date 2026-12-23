@@ -1,7 +1,7 @@
 // The one-lecture-per-class-day backlog, from a small saved snapshot of the app's numbers.
 // The app saves the snapshot whenever lectures change; the reminder server rebuilds today's backlog from it,
 // so a push is correct even if the app has not been opened for days.
-import { isClassDay, lecturesBehind } from './classdays.ts'
+import { addDaysISO, classDays, isClassDay, lecturesBehind } from './classdays.ts'
 
 export interface AlertSubject {
   id: string
@@ -16,6 +16,8 @@ export interface AlertSubject {
   /** Lectures finished on `doneDate`. */
   doneToday: number
   doneDate: string
+  /** Finish-by date from the faculty's schedule; when set, the daily need comes from it. */
+  deadline?: string
 }
 export interface AlertState {
   updatedAt: string
@@ -25,8 +27,13 @@ export interface AlertState {
 }
 
 export interface BacklogRow extends AlertSubject {
+  /** Days behind the schedule. */
   behind: number
   classToday: boolean
+  /** Lectures to do today to stay on schedule (0 when no class today). */
+  required: number
+  /** Class days left to the deadline, today included (0 without a deadline). */
+  daysLeft: number
 }
 export interface BacklogSummary {
   rows: BacklogRow[]
@@ -38,22 +45,41 @@ export interface BacklogSummary {
   left: number
   /** Days of catching up at the extra rate. */
   daysToClear: number
+  /** True when the numbers come from finish-by dates rather than one a day. */
+  scheduled: boolean
+}
+
+/** One subject's numbers for today: days behind, and the lectures to do today. */
+export function scheduleRow(s: AlertSubject, today: string): BacklogRow {
+  const doneToday = s.doneDate === today ? s.doneToday : 0
+  const remaining = Math.max(0, s.total - s.done)
+  if (s.deadline && s.total > 0) {
+    const doneBefore = Math.max(0, s.done - doneToday)
+    const remStart = Math.max(0, s.total - doneBefore)
+    const daysLeft = classDays(today, s.deadline, s.off)
+    const perDay = s.total / Math.max(1, classDays(s.since, s.deadline, s.off))
+    const expected = perDay * classDays(s.since, addDaysISO(today, -1), s.off)
+    const behindLec = Math.max(0, expected - doneBefore)
+    const behind = remaining === 0 ? 0 : Math.min(remaining, Math.ceil(behindLec / perDay - 1e-9))
+    const classToday = remStart > 0 && today >= s.since && isClassDay(today, s.off)
+    const required = today > s.deadline ? remStart : classToday ? Math.min(remStart, Math.max(1, Math.round(remStart / Math.max(1, daysLeft)))) : 0
+    return { ...s, doneToday, behind, classToday, required, daysLeft }
+  }
+  const behind = remaining === 0 ? 0 : Math.min(remaining, lecturesBehind({ since: s.since, today, off: s.off, done: s.done, doneToday }))
+  const classToday = remaining > 0 && today >= s.since && isClassDay(today, s.off)
+  return { ...s, doneToday, behind, classToday, required: classToday ? 1 : 0, daysLeft: 0 }
 }
 
 export function summarizeBacklog(state: AlertState, today: string): BacklogSummary {
-  const rows: BacklogRow[] = state.subjects.map((s) => {
-    const remaining = Math.max(0, s.total - s.done)
-    const doneToday = s.doneDate === today ? s.doneToday : 0
-    const behind = remaining === 0 ? 0 : Math.min(remaining, lecturesBehind({ since: s.since, today, off: s.off, done: s.done, doneToday }))
-    const classToday = remaining > 0 && today >= s.since && isClassDay(today, s.off)
-    return { ...s, doneToday, behind, classToday }
-  })
+  const rows = state.subjects.map((s) => scheduleRow(s, today))
   const behind = rows.reduce((a, r) => a + r.behind, 0)
   const base = rows.filter((r) => r.classToday).length
-  const extra = Math.max(0, state.extra)
-  const target = base + (behind > 0 ? extra : 0)
+  const scheduled = rows.some((r) => r.deadline)
+  const extra = scheduled ? 0 : Math.max(0, state.extra)
+  const target = rows.reduce((a, r) => a + r.required, 0) + (behind > 0 ? extra : 0)
   const doneToday = rows.reduce((a, r) => a + r.doneToday, 0)
-  return { rows, behind, base, target, doneToday, left: Math.max(0, target - doneToday), daysToClear: behind > 0 && extra > 0 ? Math.ceil(behind / extra) : 0 }
+  const left = scheduled ? rows.reduce((a, r) => a + Math.max(0, r.required - r.doneToday), 0) : Math.max(0, target - doneToday)
+  return { rows, behind, base, target, doneToday, left, daysToClear: behind > 0 && extra > 0 ? Math.ceil(behind / extra) : 0, scheduled }
 }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -65,7 +91,7 @@ export function backlogMessage(label: string, state: AlertState, today: string):
   if (s.behind === 0 && s.left === 0) return null
   const parts = [label.trim()]
   if (s.behind > 0) parts.push(`Backlog: ${plural(s.behind, 'day')} behind (${s.rows.filter((r) => r.behind > 0).map((r) => `${r.short} ${r.behind}`).join(', ')})`)
-  if (s.left > 0) parts.push(`Today: ${s.left} of ${s.target} lectures left`)
+  if (s.left > 0) parts.push(`Today: ${s.left} of ${s.target} lectures left${s.scheduled ? ` (${s.rows.filter((r) => r.required - r.doneToday > 0).map((r) => `${r.short} ${r.required - r.doneToday}`).join(', ')})` : ''}`)
   else parts.push("Today's target is done")
   return parts.filter(Boolean).join(' · ')
 }

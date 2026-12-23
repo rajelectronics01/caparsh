@@ -26,6 +26,10 @@ export interface Subject {
   lectureTargetDate?: string // finish lectures by (drives the pace backlog)
   /** Subject id whose lectures must be finished before this one starts (GST after Direct Tax). */
   startsAfter?: string
+  /** Date the faculty starts this subject (GST: 21 Jan), when it is fixed. */
+  startOn?: string
+  /** Guess at the number of lectures until a lecture list is loaded. */
+  lectureEstimate?: number
   /** Weekdays with no class (0 = Sunday). Default: Sundays off, except Law. */
   offDays?: number[]
 }

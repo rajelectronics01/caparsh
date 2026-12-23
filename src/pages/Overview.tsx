@@ -8,6 +8,7 @@ import { lectureCount, lecturePace, lecturesPerDay, summarize, type DailyLecture
 import { addDays, fmtDate, fmtDay, fmtShort, today, uid, weekStart } from '../lib/dates'
 import { unitTitle } from '../lib/lectureLists'
 import { useStore } from '../lib/store'
+import { classDays } from '../../supabase/functions/remind/classdays'
 import type { Chapter, Session } from '../lib/types'
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -20,6 +21,12 @@ export default function Overview() {
   const [range, setRange] = useState<'14' | '30' | '90'>('14')
   const plan = sum.plan
   const active = sum.daily.filter((d) => !d.locked)
+  const gstSub = data.subjects.find((x) => x.id === 'gst')
+  const gst = useMemo(() => {
+    if (!gstSub?.startOn || !gstSub.lectureTargetDate || !gstSub.lectureEstimate) return null
+    const days = classDays(gstSub.startOn, gstSub.lectureTargetDate, gstSub.offDays ?? [0])
+    return days > 0 ? { n: gstSub.lectureEstimate, start: gstSub.startOn, end: gstSub.lectureTargetDate, perDay: gstSub.lectureEstimate / days } : null
+  }, [gstSub])
   const hasLists = active.length > 0
   const log = sum.lectureLog
   const alerts = 'Notification' in window && Notification.permission !== 'granted' && data.settings.reminders.some((r) => r.enabled) ? 'off' : 'ok'
@@ -187,6 +194,7 @@ export default function Overview() {
                         <div className="tnum text-[11px] text-ink-3">
                           {d.unitsDone} of {d.unitsTotal} watched
                           {d.behind > 0 ? ` · ${plural(d.behind, 'day')} behind` : ''}
+                          {plan.scheduled && d.subject.lectureTargetDate ? ` · finish by ${fmtShort(d.subject.lectureTargetDate)}${d.classToday ? ` · ${plural(d.required, 'lecture')} today` : ''}` : ''}
                         </div>
                       )}
                     </div>
@@ -218,8 +226,16 @@ export default function Overview() {
               </div>
               {plan.behind > 0 ? (
                 <div className="max-w-[16rem] text-right text-[13px] text-ink-2">
-                  At <span className="font-bold">{plan.target}</span> a day (the plan + {plan.extra}) you clear it in <span className="tnum font-bold">{plan.daysToClear}</span> days
-                  {clearBy ? `, by ${fmtDate(clearBy)}` : ''}.
+                  {plan.scheduled ? (
+                    <>
+                      Today's target is <span className="font-bold">{plan.target}</span>: lectures left ÷ class days left to each date.
+                    </>
+                  ) : (
+                    <>
+                      At <span className="font-bold">{plan.target}</span> a day (the plan + {plan.extra}) you clear it in <span className="tnum font-bold">{plan.daysToClear}</span> days
+                      {clearBy ? `, by ${fmtDate(clearBy)}` : ''}.
+                    </>
+                  )}
                 </div>
               ) : (
                 <Badge tone="good">No backlog</Badge>
@@ -242,7 +258,12 @@ export default function Overview() {
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-ink-3">The extra lecture a day is a setting ({plan.extra} now); change it in Settings. Sunday counts for Law only, so Adv Acc and DT are not behind for Sundays.</p>
+            {gst && (
+              <p className="tnum mt-3 border-t-2 border-ink pt-2 text-xs text-ink-2">
+                GST: about {gst.n} lectures from {fmtShort(gst.start)} to {fmtShort(gst.end)} is {gst.perDay.toFixed(1)} a class day, on top of whatever Adv Acc and Law still need then.
+              </p>
+            )}
+            <p className="mt-3 text-xs text-ink-3">{plan.scheduled ? 'Dates are your faculty schedule (change them on the Subjects page).' : `The extra lecture a day is a setting (${plan.extra} now); change it in Settings.`} Sunday counts for Law only, so Adv Acc and DT are not behind for Sundays.</p>
           </Card>
         </div>
       )}

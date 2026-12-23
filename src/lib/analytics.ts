@@ -1,6 +1,6 @@
 import { addDays, diffDays, monthKey, rangeDays, weekStart } from './dates'
-import { summarizeBacklog, type AlertState } from '../../supabase/functions/remind/backlog'
-import { classDays as classDaysBetween, defaultOffDays, isClassDay, lecturesBehind } from '../../supabase/functions/remind/classdays'
+import { scheduleRow, summarizeBacklog, type AlertState } from '../../supabase/functions/remind/backlog'
+import { classDays as classDaysBetween, defaultOffDays, isClassDay } from '../../supabase/functions/remind/classdays'
 import { lectureUnits, unitDone, unitDoneOn, unitRemainingMin, unitTitle, watchOrder, type LectureUnit } from './lectureLists'
 import type { Activity, Chapter, Data, PlanItem, Session, Subject } from './types'
 import { PLAN_KINDS } from './types'
@@ -193,10 +193,12 @@ export function subjectStats(data: Data, cs: ChapterStats[], todayISO: string): 
       const listedMinutes = sum(chapters.map((c) => c.listedMin))
       const listedKnown = sum(chapters.map((c) => c.listedKnown))
       const fromList = listedKnown > 0
-      const avgLectureMin = fromList ? listedMinutes / listedKnown : avgIsMeasured ? sum(counted.map((s) => s.durationMin)) / countedLectures : subject.avgLectureMin
+      const unitsKnown = fromList && listedKnown === listedCount ? lectureUnits(chapters.map((c) => c.chapter)).length : 0
+      const avgLectureMin = fromList ? listedMinutes / (unitsKnown || listedKnown) : avgIsMeasured ? sum(counted.map((s) => s.durationMin)) / countedLectures : subject.avgLectureMin
       const totalLectures = sum(chapters.map((c) => c.totalLectures))
       const lecturesDone = sum(chapters.map((c) => c.lecturesDone))
       const lecturesLeft = sum(chapters.map((c) => c.lecturesLeft))
+      const unitList = listedCount > 0 ? lectureUnits(chapters.map((c) => c.chapter)) : []
       let expected = 0
       if (subject.lectureTargetDate && totalLectures > 0) {
         const span = diffDays(data.settings.startDate, subject.lectureTargetDate)
@@ -211,9 +213,9 @@ export function subjectStats(data: Data, cs: ChapterStats[], todayISO: string): 
         completed: chapters.filter((c) => c.done).length,
         notStarted: chapters.filter((c) => c.status === 'Not Started').length,
         inProgress: chapters.filter((c) => !c.done && c.status !== 'Not Started').length,
-        totalLectures,
-        lecturesDone,
-        lecturesLeft,
+        totalLectures: unitList.length || totalLectures,
+        lecturesDone: unitList.length ? unitList.filter(unitDone).length : lecturesDone,
+        lecturesLeft: unitList.length ? unitList.filter((u) => !unitDone(u)).length : lecturesLeft,
         avgLectureMin,
         avgIsMeasured: avgIsMeasured || fromList,
         listedLectures: listedCount,
@@ -779,6 +781,10 @@ export interface DailyLecture {
   off: number[]
   /** Is there a class today? */
   classToday: boolean
+  /** Lectures to do today to hit the finish-by date (1 when the subject has no date). */
+  required: number
+  /** Class days left to the finish-by date, today included. */
+  daysLeft: number
   /** Date the one-a-day plan counts from. */
   since: string
   avgMin: number
@@ -794,7 +800,7 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
   for (const s of ss) {
     if (s.subject.group !== 1) continue
     if (s.locked) {
-      out.push({ subject: s.subject, locked: true, startsAfterName: s.startsAfterName, next: null, todo: [], nextMin: 0, unitsTotal: 0, unitsDone: 0, doneToday: [], behind: 0, off: offDaysOf(s.subject), classToday: false, since: '', avgMin: s.avgLectureMin, avgUnitMin: 0 })
+      out.push({ subject: s.subject, locked: true, startsAfterName: s.startsAfterName, next: null, todo: [], nextMin: 0, unitsTotal: 0, unitsDone: 0, doneToday: [], behind: 0, off: offDaysOf(s.subject), classToday: false, required: 0, daysLeft: 0, since: '', avgMin: s.avgLectureMin, avgUnitMin: 0 })
       continue
     }
     if (s.listedLectures === 0) continue
@@ -809,7 +815,8 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       if (finished) since = since > addDays(finished, 1) ? since : addDays(finished, 1)
     }
     const off = offDaysOf(s.subject)
-    const behind = Math.min(todo.length, lecturesBehind({ since, today: todayISO, off, done: done.length, doneToday: doneToday.length }))
+    const row = scheduleRow({ id: s.subject.id, short: s.subject.short, since, off, done: done.length, total: units.length, doneToday: doneToday.length, doneDate: todayISO, deadline: s.subject.lectureTargetDate }, todayISO)
+    const behind = row.behind
     out.push({
       subject: s.subject,
       locked: false,
@@ -822,6 +829,8 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       behind,
       off,
       classToday: todo.length > 0 && todayISO >= since && isClassDay(todayISO, off),
+      required: row.required,
+      daysLeft: row.daysLeft,
       since,
       avgMin: s.avgLectureMin,
       avgUnitMin: units.length ? sum(units.map((u) => unitRemainingMin({ ...u, parts: u.parts.map((p) => ({ ...p, lecture: { ...p.lecture, done: false, pct: undefined } })) }, s.avgLectureMin))) / units.length : 0,
@@ -846,6 +855,8 @@ export interface LecturePlan {
   behind: number
   /** Days to clear the backlog doing `extra` more than the plan every day. */
   daysToClear: number
+  /** True when today's target comes from the finish-by dates. */
+  scheduled: boolean
   /** The subject to take the extra lecture from: the most behind. */
   extraFrom?: Subject
 }
@@ -857,7 +868,7 @@ export function buildAlertState(daily: DailyLecture[], settings: Data['settings'
     extra: Math.max(0, settings.catchUpExtra ?? 1),
     subjects: daily
       .filter((d) => !d.locked)
-      .map((d) => ({ id: d.subject.id, short: d.subject.short, since: d.since, off: d.off, done: d.unitsDone, total: d.unitsTotal, doneToday: d.doneToday.length, doneDate: todayISO })),
+      .map((d) => ({ id: d.subject.id, short: d.subject.short, since: d.since, off: d.off, done: d.unitsDone, total: d.unitsTotal, doneToday: d.doneToday.length, doneDate: todayISO, deadline: d.subject.lectureTargetDate })),
   }
 }
 
@@ -866,7 +877,7 @@ export function lecturePlan(daily: DailyLecture[], settings: Data['settings'], t
   const state = buildAlertState(daily, settings, todayISO)
   const s = summarizeBacklog(state, todayISO)
   const worst = [...s.rows].filter((r) => r.behind > 0).sort((a, b) => b.behind - a.behind)[0]
-  return { base: s.base, extra: Math.max(0, state.extra), target: s.target, doneToday: s.doneToday, left: s.left, behind: s.behind, daysToClear: s.daysToClear, extraFrom: daily.find((d) => d.subject.id === worst?.id)?.subject }
+  return { base: s.base, extra: Math.max(0, state.extra), target: s.target, doneToday: s.doneToday, left: s.left, behind: s.behind, daysToClear: s.daysToClear, scheduled: s.scheduled, extraFrom: daily.find((d) => d.subject.id === worst?.id)?.subject }
 }
 
 export interface LectureEvent {

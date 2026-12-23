@@ -5,7 +5,10 @@ import { LAW_EXTRA, lectureUnits, parseAA, parseDT, parseDuration, parseLaw, pla
 import { seedRecords } from './seed'
 import { assemble } from './store'
 
-const fresh = () => assemble(seedRecords())
+/** The one-a-day rules are tested without finish-by dates; schedule.test.ts covers the dates. */
+const noDates = <T extends { subjects: { lectureTargetDate?: string }[] }>(d: T): T => ({ ...d, subjects: d.subjects.map((x) => ({ ...x, lectureTargetDate: undefined })) })
+
+const fresh = () => noDates(assemble(seedRecords()))
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
 
 describe('durations', () => {
@@ -168,11 +171,11 @@ describe('calculations with a lecture list', () => {
   it('subject average length comes from the list', () => {
     const d = withList()
     const s = summarize(d, '2026-11-20').ss.find((x) => x.subject.id === 'aa')!
-    expect(s.totalLectures).toBe(175)
+    expect(s.totalLectures).toBe(86)
     expect(s.avgIsMeasured).toBe(true)
-    expect(s.avgLectureMin).toBeCloseTo(14587 / 175, 5)
-    expect(s.avgLectureMin).toBeGreaterThan(75)
-    expect(s.avgLectureMin).toBeLessThan(100)
+    expect(s.avgLectureMin).toBeCloseTo(14587 / 86, 5)
+    expect(s.avgLectureMin).toBeGreaterThan(150)
+    expect(s.avgLectureMin).toBeLessThan(190)
   })
 })
 
