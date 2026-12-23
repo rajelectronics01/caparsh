@@ -233,7 +233,7 @@ export default function Compare() {
                           <div className="font-bold">
                             {x.unitsDone} / {x.unitsTotal}
                           </div>
-                          <div className={x.behind > 0 ? 'text-bad' : 'text-ink-3'}>{x.behind > 0 ? `${plural(x.behind, 'day')} behind` : 'on track'}</div>
+                          <div className={x.behind > 0 ? 'text-bad' : 'text-ink-3'}>{x.behind > 0 ? `${plural(x.behind, 'day')} behind · ${plural(x.behindLectures, 'lecture')}` : 'on track'}</div>
                           <div className="text-ink-3">
                             today {x.doneToday.length}
                             {x.classToday ? ` of ${x.required}` : ' · no class'}

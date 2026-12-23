@@ -777,6 +777,8 @@ export interface DailyLecture {
   doneToday: LectureUnit[]
   /** Lectures the plan says should be done by yesterday and are not (one a class day, Sundays off except Law). */
   behind: number
+  /** The same backlog counted in lectures. */
+  behindLectures: number
   /** Weekdays with no class for this subject (0 = Sunday). */
   off: number[]
   /** Is there a class today? */
@@ -802,7 +804,7 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
   for (const s of ss) {
     if (s.subject.group !== 1) continue
     if (s.locked) {
-      out.push({ subject: s.subject, locked: true, startsAfterName: s.startsAfterName, next: null, todo: [], nextMin: 0, unitsTotal: 0, unitsDone: 0, doneToday: [], behind: 0, off: offDaysOf(s.subject), classToday: false, required: 0, daysLeft: 0, since: '', avgMin: s.avgLectureMin, avgUnitMin: 0 })
+      out.push({ subject: s.subject, locked: true, startsAfterName: s.startsAfterName, next: null, todo: [], nextMin: 0, unitsTotal: 0, unitsDone: 0, doneToday: [], behind: 0, behindLectures: 0, off: offDaysOf(s.subject), classToday: false, required: 0, daysLeft: 0, since: '', avgMin: s.avgLectureMin, avgUnitMin: 0 })
       continue
     }
     if (s.listedLectures === 0) continue
@@ -819,6 +821,7 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
     const off = offDaysOf(s.subject)
     const row = scheduleRow({ id: s.subject.id, short: s.subject.short, since, off, done: done.length, total: units.length, doneToday: doneToday.length, doneDate: todayISO, deadline: s.subject.lectureTargetDate, anchor: anchorOf(s.subject, units) }, todayISO)
     const behind = row.behind
+    const behindLectures = row.behindLectures
     out.push({
       subject: s.subject,
       locked: false,
@@ -832,6 +835,7 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       off,
       classToday: todo.length > 0 && todayISO >= since && isClassDay(todayISO, off),
       required: row.required,
+      behindLectures,
       anchor: anchorOf(s.subject, units),
       daysLeft: row.daysLeft,
       since,

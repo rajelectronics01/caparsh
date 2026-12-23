@@ -31,6 +31,8 @@ export interface AlertState {
 export interface BacklogRow extends AlertSubject {
   /** Days behind the schedule. */
   behind: number
+  /** Lectures behind the schedule (the same thing before it is turned into days). */
+  behindLectures: number
   classToday: boolean
   /** Lectures to do today to stay on schedule (0 when no class today). */
   required: number
@@ -67,15 +69,16 @@ export function scheduleRow(s: AlertSubject, today: string): BacklogRow {
         ? a.before + perDay * classDays(a.date, addDaysISO(today, -1), s.off)
         : Math.max(0, a.before - classDays(today, addDaysISO(a.date, -1), s.off))
       : perDay * classDays(s.since, addDaysISO(today, -1), s.off)
-    const behindLec = Math.max(0, expected - doneBefore)
-    const behind = remaining === 0 ? 0 : Math.min(remaining, Math.ceil(behindLec / perDay - 1e-9))
+    // Everything watched counts, today's too: two more lectures watched always means two fewer behind.
+    const behindLec = remaining === 0 ? 0 : Math.min(remaining, Math.max(0, Math.round(expected - s.done)))
+    const behind = Math.min(remaining, Math.round(behindLec / perDay))
     const classToday = remStart > 0 && today >= s.since && isClassDay(today, s.off)
     const required = today > s.deadline ? remStart : classToday ? Math.min(remStart, Math.max(1, Math.round(remStart / Math.max(1, daysLeft)))) : 0
-    return { ...s, doneToday, behind, classToday, required, daysLeft }
+    return { ...s, doneToday, behind, behindLectures: behindLec, classToday, required, daysLeft }
   }
   const behind = remaining === 0 ? 0 : Math.min(remaining, lecturesBehind({ since: s.since, today, off: s.off, done: s.done, doneToday }))
   const classToday = remaining > 0 && today >= s.since && isClassDay(today, s.off)
-  return { ...s, doneToday, behind, classToday, required: classToday ? 1 : 0, daysLeft: 0 }
+  return { ...s, doneToday, behind, behindLectures: behind, classToday, required: classToday ? 1 : 0, daysLeft: 0 }
 }
 
 export function summarizeBacklog(state: AlertState, today: string): BacklogSummary {
