@@ -781,6 +781,8 @@ export interface DailyLecture {
   off: number[]
   /** Is there a class today? */
   classToday: boolean
+  /** Where the faculty is: lectures before the one taught on `date`. */
+  anchor?: { date: string; before: number }
   /** Lectures to do today to hit the finish-by date (1 when the subject has no date). */
   required: number
   /** Class days left to the finish-by date, today included. */
@@ -815,7 +817,7 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       if (finished) since = since > addDays(finished, 1) ? since : addDays(finished, 1)
     }
     const off = offDaysOf(s.subject)
-    const row = scheduleRow({ id: s.subject.id, short: s.subject.short, since, off, done: done.length, total: units.length, doneToday: doneToday.length, doneDate: todayISO, deadline: s.subject.lectureTargetDate }, todayISO)
+    const row = scheduleRow({ id: s.subject.id, short: s.subject.short, since, off, done: done.length, total: units.length, doneToday: doneToday.length, doneDate: todayISO, deadline: s.subject.lectureTargetDate, anchor: anchorOf(s.subject, units) }, todayISO)
     const behind = row.behind
     out.push({
       subject: s.subject,
@@ -830,6 +832,7 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       off,
       classToday: todo.length > 0 && todayISO >= since && isClassDay(todayISO, off),
       required: row.required,
+      anchor: anchorOf(s.subject, units),
       daysLeft: row.daysLeft,
       since,
       avgMin: s.avgLectureMin,
@@ -837,6 +840,15 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
     })
   }
   return out
+}
+
+/** The faculty's position as a count of lectures that come before the one taught on the saved date. */
+export function anchorOf(subject: Subject, units: LectureUnit[]): { date: string; before: number } | undefined {
+  const at = subject.scheduleAt
+  if (!at) return undefined
+  const want = at.unit.trim().toLowerCase()
+  const i = units.findIndex((u) => u.label.toLowerCase() === want || u.parts.some((p) => p.lecture.title.toLowerCase() === want || p.lecture.title.toLowerCase().startsWith(want + ' ')))
+  return i >= 0 ? { date: at.date, before: i } : undefined
 }
 
 export const offDaysOf = (s: Subject): number[] => s.offDays ?? defaultOffDays(s.id, s.group)
@@ -868,7 +880,7 @@ export function buildAlertState(daily: DailyLecture[], settings: Data['settings'
     extra: Math.max(0, settings.catchUpExtra ?? 1),
     subjects: daily
       .filter((d) => !d.locked)
-      .map((d) => ({ id: d.subject.id, short: d.subject.short, since: d.since, off: d.off, done: d.unitsDone, total: d.unitsTotal, doneToday: d.doneToday.length, doneDate: todayISO, deadline: d.subject.lectureTargetDate })),
+      .map((d) => ({ id: d.subject.id, short: d.subject.short, since: d.since, off: d.off, done: d.unitsDone, total: d.unitsTotal, doneToday: d.doneToday.length, doneDate: todayISO, deadline: d.subject.lectureTargetDate, anchor: d.anchor })),
   }
 }
 

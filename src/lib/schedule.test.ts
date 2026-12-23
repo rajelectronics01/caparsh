@@ -40,3 +40,45 @@ describe('finish-by dates', () => {
     expect(backlogMessage('Time', state(), '2026-12-23')).toContain('Today: 5 of 5 lectures left (Adv Acc 1, Law 2, DT 2)')
   })
 })
+
+import { tickLectures } from './actions'
+import { summarize } from './analytics'
+import { lectureUnits, planListImport } from './lectureLists'
+import { seedRecords } from './seed'
+import { assemble } from './store'
+
+describe('the faculty position (23 Dec: Adv Acc lecture 31, DT day 31; Law 5.1 starts tomorrow)', () => {
+  const build = () => {
+    const d = assemble(seedRecords())
+    for (const k of ['aa', 'law', 'dt'] as const) {
+      const p = planListImport(d, k)
+      d.chapters = [...d.chapters.map((c) => p.chapters.find((x) => x.id === c.id) ?? c), ...p.chapters.filter((x) => !d.chapters.some((c) => c.id === x.id))]
+    }
+    d.subjects = d.subjects.map((s) => (s.id === 'aa' ? { ...s, scheduleAt: { date: '2026-12-23', unit: 'Lecture 31' } } : s.id === 'dt' ? { ...s, scheduleAt: { date: '2026-12-23', unit: 'Day 31' } } : s.id === 'law' ? { ...s, scheduleAt: { date: '2026-12-24', unit: 'Lecture 5.1' } } : s))
+    const watch = (sid: string, n: number, date: string) => {
+      const ids = new Map<string, string[]>()
+      for (const u of lectureUnits(d.chapters.filter((c) => c.subjectId === sid)).slice(0, n)) for (const p of u.parts) ids.set(p.chapter.id, [...(ids.get(p.chapter.id) ?? []), p.lecture.id])
+      d.chapters = d.chapters.map((c) => (ids.has(c.id) ? tickLectures(c, ids.get(c.id)!, date) : c))
+    }
+    watch('aa', 17, '2026-12-01'); watch('law', 17, '2026-12-01'); watch('dt', 18, '2026-12-01')
+    return d
+  }
+  it('the anchors land on the right lectures', () => {
+    const r = summarize(build(), '2026-12-23').daily
+    const a = (id: string) => r.find((x) => x.subject.id === id)!.anchor
+    expect(a('aa')).toEqual({ date: '2026-12-23', before: 30 })
+    expect(a('dt')).toEqual({ date: '2026-12-23', before: 30 })
+    expect(a('law')!.date).toBe('2026-12-24')
+    expect(a('law')!.before).toBeGreaterThan(30)
+  })
+  it('days behind the faculty', () => {
+    const r = summarize(build(), '2026-12-23').daily
+    const b = Object.fromEntries(r.map((x) => [x.subject.id, x.behind]))
+    // Adv Acc: 30 due before today, 17 done = 13 lectures, at 56 left over 52 class days (1.08 a day) -> 13 days
+    expect(b.aa).toBe(13)
+    // DT: 30 due, 18 done = 12 lectures, at 33 left over 25 class days (1.32 a day) -> 10 days
+    expect(b.dt).toBe(10)
+    // Law: everything before 5.1 is due by the end of today, one lecture a day back from tomorrow
+    expect(b.law).toBeGreaterThan(10)
+  })
+})

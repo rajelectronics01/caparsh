@@ -133,6 +133,15 @@ export default function Compare() {
     const act = s.daily.filter((d) => !d.locked)
     return { done: act.reduce((a, d) => a + d.unitsDone, 0), total: act.reduce((a, d) => a + d.unitsTotal, 0), has: act.length > 0 }
   }
+  const weekFrom = addDays(t, -6)
+  const sideOf = (s: typeof sum, id: string) => {
+    const d = s.daily.find((x) => x.subject.id === id)
+    return d && !d.locked ? { ...d, week: lectureCount(s.lectureLog, weekFrom, t, id) } : null
+  }
+  const perSubject = data.subjects
+    .filter((x) => x.group === 1)
+    .map((subject) => ({ subject, a: sideOf(sum, subject.id), b: sideOf(fs, subject.id) }))
+    .filter((r) => r.a || r.b)
   const cards = [
     { name: me, you: true, s: sum, color: 'var(--p1)' },
     { name: friend.name, you: false, s: fs, color: 'var(--p3)' },
@@ -196,6 +205,52 @@ export default function Compare() {
           )
         })}
       </div>
+
+      <Card className="mt-4" title="Subject by subject" sub="Watched, backlog and today's lectures for each subject" pad={false}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[34rem] text-left text-sm">
+            <thead>
+              <tr className="border-b-2 border-ink text-[11px] font-bold uppercase tracking-wide">
+                <th className="px-4 py-2">Subject</th>
+                {cards.map((c, i) => (
+                  <th key={i} className="px-3 py-2">
+                    <span className="inline-block size-2.5 border border-ink align-middle" style={{ background: i ? 'var(--p3)' : 'var(--pink)' }} /> {c.you ? 'You' : c.name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {perSubject.map((r) => (
+                <tr key={r.subject.id} className="border-b border-ink/30 align-top last:border-0">
+                  <td className="px-4 py-3 font-bold uppercase">
+                    <span className="mr-2 inline-block size-2.5" style={{ background: `var(--s${r.subject.slot})` }} />
+                    {r.subject.short}
+                  </td>
+                  {[r.a, r.b].map((x, i) => (
+                    <td key={i} className="tnum px-3 py-3">
+                      {x ? (
+                        <>
+                          <div className="font-bold">
+                            {x.unitsDone} / {x.unitsTotal}
+                          </div>
+                          <div className={x.behind > 0 ? 'text-bad' : 'text-ink-3'}>{x.behind > 0 ? `${plural(x.behind, 'day')} behind` : 'on track'}</div>
+                          <div className="text-ink-3">
+                            today {x.doneToday.length}
+                            {x.classToday ? ` of ${x.required}` : ' · no class'}
+                          </div>
+                          <div className="text-ink-3">last 7 days {x.week}</div>
+                        </>
+                      ) : (
+                        <span className="text-ink-3">—</span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       <Card className="mt-4" title="Lectures by subject" sub={`${me} ${totalA} · ${friend.name} ${totalB}`} action={<Seg value={range} onChange={setRange} options={[{ id: 'today', label: 'Today' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }, { id: 'all', label: 'All' }]} />}>
         {legend}

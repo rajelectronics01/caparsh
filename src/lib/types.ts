@@ -28,6 +28,8 @@ export interface Subject {
   startsAfter?: string
   /** Date the faculty starts this subject (GST: 21 Jan), when it is fixed. */
   startOn?: string
+  /** The faculty's schedule: on `date` the class is `unit` ("Lecture 31", "Day 31", "Lecture 5.1"). */
+  scheduleAt?: { date: string; unit: string }
   /** Guess at the number of lectures until a lecture list is loaded. */
   lectureEstimate?: number
   /** Weekdays with no class (0 = Sunday). Default: Sundays off, except Law. */

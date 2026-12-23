@@ -18,6 +18,8 @@ export interface AlertSubject {
   doneDate: string
   /** Finish-by date from the faculty's schedule; when set, the daily need comes from it. */
   deadline?: string
+  /** The faculty's position: on `date` the class is lecture number `before + 1`, so `before` lectures come earlier. */
+  anchor?: { date: string; before: number }
 }
 export interface AlertState {
   updatedAt: string
@@ -57,8 +59,14 @@ export function scheduleRow(s: AlertSubject, today: string): BacklogRow {
     const doneBefore = Math.max(0, s.done - doneToday)
     const remStart = Math.max(0, s.total - doneBefore)
     const daysLeft = classDays(today, s.deadline, s.off)
-    const perDay = s.total / Math.max(1, classDays(s.since, s.deadline, s.off))
-    const expected = perDay * classDays(s.since, addDaysISO(today, -1), s.off)
+    const a = s.anchor
+    const perDay = a ? Math.max(0.01, (s.total - a.before) / Math.max(1, classDays(a.date, s.deadline, s.off))) : s.total / Math.max(1, classDays(s.since, s.deadline, s.off))
+    // From the faculty's position: before that day, one lecture back per class day; after it, the straight line to the date.
+    const expected = a
+      ? today >= a.date
+        ? a.before + perDay * classDays(a.date, addDaysISO(today, -1), s.off)
+        : Math.max(0, a.before - classDays(today, addDaysISO(a.date, -1), s.off))
+      : perDay * classDays(s.since, addDaysISO(today, -1), s.off)
     const behindLec = Math.max(0, expected - doneBefore)
     const behind = remaining === 0 ? 0 : Math.min(remaining, Math.ceil(behindLec / perDay - 1e-9))
     const classToday = remStart > 0 && today >= s.since && isClassDay(today, s.off)
