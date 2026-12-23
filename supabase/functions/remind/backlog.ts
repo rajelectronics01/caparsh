@@ -62,16 +62,17 @@ export function scheduleRow(s: AlertSubject, today: string): BacklogRow {
     const remStart = Math.max(0, s.total - doneBefore)
     const daysLeft = classDays(today, s.deadline, s.off)
     const a = s.anchor
-    const perDay = a ? Math.max(0.01, (s.total - a.before) / Math.max(1, classDays(a.date, s.deadline, s.off))) : s.total / Math.max(1, classDays(s.since, s.deadline, s.off))
-    // From the faculty's position: before that day, one lecture back per class day; after it, the straight line to the date.
-    const expected = a
+    // The faculty teaches one lecture per class day, so "days behind" and "lectures behind" are the same number.
+    // Where the faculty is at the end of today: on the saved date the class is lecture `before + 1`, and one more every class day after.
+    const perDay = Math.max(0.01, s.total / Math.max(1, classDays(s.since, s.deadline, s.off)))
+    const through = a
       ? today >= a.date
-        ? a.before + perDay * classDays(a.date, addDaysISO(today, -1), s.off)
-        : Math.max(0, a.before - classDays(today, addDaysISO(a.date, -1), s.off))
-      : perDay * classDays(s.since, addDaysISO(today, -1), s.off)
-    // Everything watched counts, today's too: two more lectures watched always means two fewer behind.
-    const behindLec = remaining === 0 ? 0 : Math.min(remaining, Math.max(0, Math.round(expected - s.done)))
-    const behind = Math.min(remaining, Math.round(behindLec / perDay))
+        ? a.before + classDays(a.date, today, s.off)
+        : Math.max(0, a.before - classDays(addDaysISO(today, 1), addDaysISO(a.date, -1), s.off))
+      : Math.round(perDay * classDays(s.since, today, s.off))
+    // Everything watched counts, today's too: a lecture watched is a lecture less behind.
+    const behindLec = remaining === 0 ? 0 : Math.min(remaining, Math.max(0, through - s.done))
+    const behind = behindLec
     const classToday = remStart > 0 && today >= s.since && isClassDay(today, s.off)
     const required = today > s.deadline ? remStart : classToday ? Math.min(remStart, Math.max(1, Math.round(remStart / Math.max(1, daysLeft)))) : 0
     return { ...s, doneToday, behind, behindLectures: behindLec, classToday, required, daysLeft }

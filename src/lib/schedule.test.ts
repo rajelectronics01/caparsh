@@ -30,7 +30,7 @@ describe('finish-by dates', () => {
   })
   it('days behind follow the straight line to the date', () => {
     const r = scheduleRow(state().subjects[2], '2026-12-23')
-    expect(r.behind).toBe(15)
+    expect(r.behind).toBe(18)
   })
   it('lectures watched today count: more watched is never more behind', () => {
     const a = scheduleRow({ ...state().subjects[2], done: 18, doneToday: 3 }, '2026-12-23') // 3 today
@@ -80,11 +80,11 @@ describe('the faculty position (23 Dec: Adv Acc lecture 31, DT day 31; Law 5.1 s
   it('days behind the faculty', () => {
     const r = summarize(build(), '2026-12-23').daily
     const b = Object.fromEntries(r.map((x) => [x.subject.id, x.behind]))
-    // Adv Acc: 30 due before today, 17 done = 13 lectures, at 56 left over 52 class days (1.08 a day) -> 12 days
-    expect(b.aa).toBe(12)
-    // DT: 30 due, 18 done = 12 lectures, at 33 left over 25 class days (1.32 a day) -> 9 days
-    expect(b.dt).toBe(9)
-    // Law: everything before 5.1 is due by the end of today, one lecture a day back from tomorrow
-    expect(b.law).toBeGreaterThan(10)
+    // Adv Acc lecture 31 is today: 31 lectures through today - 17 watched = 14 behind (one per class day, so 14 days)
+    expect(b.aa).toBe(14)
+    // DT day 31 is today: 31 - 18 = 13
+    expect(b.dt).toBe(13)
+    // Law: 5.1 starts tomorrow, so every lecture before it is due by tonight (37 in the list) - 17 = 20
+    expect(b.law).toBe(20)
   })
 })
