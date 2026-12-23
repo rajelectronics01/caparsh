@@ -1,4 +1,5 @@
 import { addDays, diffDays, monthKey, rangeDays, weekStart } from './dates'
+import { LAW_CLASSES } from './data/lawSchedule'
 import { scheduleRow, summarizeBacklog, type AlertState } from '../../supabase/functions/remind/backlog'
 import { classDays as classDaysBetween, defaultOffDays, isClassDay } from '../../supabase/functions/remind/classdays'
 import { lectureUnits, unitDone, unitDoneOn, unitRemainingMin, unitTitle, watchOrder, type LectureUnit } from './lectureLists'
@@ -783,6 +784,8 @@ export interface DailyLecture {
   off: number[]
   /** Is there a class today? */
   classToday: boolean
+  /** The faculty's class dates, when the full schedule is known. */
+  dates?: string[]
   /** Where the faculty is: lectures before the one taught on `date`. */
   anchor?: { date: string; before: number }
   /** Lectures to do today to hit the finish-by date (1 when the subject has no date). */
@@ -808,7 +811,10 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       continue
     }
     if (s.listedLectures === 0) continue
-    const units = lectureUnits(data.chapters.filter((c) => c.subjectId === s.subject.id))
+    const dates = classDatesOf(s.subject)
+    const classKeys = dates ? new Set(LAW_CLASSES.map((c) => `law|Lecture ${c[1]}`)) : null
+    // With the faculty's dated schedule the plan is its classes; question-bank sessions and extras stay in the tracker only.
+    const units = lectureUnits(data.chapters.filter((c) => c.subjectId === s.subject.id)).filter((u) => !classKeys || classKeys.has(u.key))
     const todo = units.filter((u) => !unitDone(u))
     const done = units.filter(unitDone)
     const doneToday = done.filter((u) => unitDoneOn(u) === todayISO)
@@ -819,7 +825,7 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       if (finished) since = since > addDays(finished, 1) ? since : addDays(finished, 1)
     }
     const off = offDaysOf(s.subject)
-    const row = scheduleRow({ id: s.subject.id, short: s.subject.short, since, off, done: done.length, total: units.length, doneToday: doneToday.length, doneDate: todayISO, deadline: s.subject.lectureTargetDate, anchor: anchorOf(s.subject, units) }, todayISO)
+    const row = scheduleRow({ id: s.subject.id, short: s.subject.short, since, off, done: done.length, total: units.length, doneToday: doneToday.length, doneDate: todayISO, deadline: s.subject.lectureTargetDate, anchor: dates ? undefined : anchorOf(s.subject, units), dates }, todayISO)
     const behind = row.behind
     const behindLectures = row.behindLectures
     out.push({
@@ -833,7 +839,8 @@ export function dailyLectures(data: Data, ss: SubjectStats[], todayISO: string):
       doneToday,
       behind,
       off,
-      classToday: todo.length > 0 && todayISO >= since && isClassDay(todayISO, off),
+      classToday: dates ? row.classToday : todo.length > 0 && todayISO >= since && isClassDay(todayISO, off),
+      dates,
       required: row.required,
       behindLectures,
       anchor: anchorOf(s.subject, units),
@@ -854,6 +861,9 @@ export function anchorOf(subject: Subject, units: LectureUnit[]): { date: string
   const i = units.findIndex((u) => u.label.toLowerCase() === want || u.parts.some((p) => p.lecture.title.toLowerCase() === want || p.lecture.title.toLowerCase().startsWith(want + ' ')))
   return i >= 0 ? { date: at.date, before: i } : undefined
 }
+
+/** The faculty's class dates for a subject whose full schedule is built in (Law); other subjects run one lecture per class day. */
+export const classDatesOf = (s: Subject): string[] | undefined => (s.classDates ? (s.classDates.length ? s.classDates : undefined) : s.id === 'law' ? LAW_CLASSES.map((c) => c[0]) : undefined)
 
 export const offDaysOf = (s: Subject): number[] => s.offDays ?? defaultOffDays(s.id, s.group)
 
@@ -884,7 +894,7 @@ export function buildAlertState(daily: DailyLecture[], settings: Data['settings'
     extra: Math.max(0, settings.catchUpExtra ?? 1),
     subjects: daily
       .filter((d) => !d.locked)
-      .map((d) => ({ id: d.subject.id, short: d.subject.short, since: d.since, off: d.off, done: d.unitsDone, total: d.unitsTotal, doneToday: d.doneToday.length, doneDate: todayISO, deadline: d.subject.lectureTargetDate, anchor: d.anchor })),
+      .map((d) => ({ id: d.subject.id, short: d.subject.short, since: d.since, off: d.off, done: d.unitsDone, total: d.unitsTotal, doneToday: d.doneToday.length, doneDate: todayISO, deadline: d.subject.lectureTargetDate, anchor: d.anchor, dates: d.dates })),
   }
 }
 

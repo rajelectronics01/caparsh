@@ -84,7 +84,46 @@ describe('the faculty position (23 Dec: Adv Acc lecture 31, DT day 31; Law 5.1 s
     expect(b.aa).toBe(14)
     // DT day 31 is today: 31 - 18 = 13
     expect(b.dt).toBe(13)
-    // Law: 5.1 starts tomorrow, so every lecture before it is due by tonight (37 in the list) - 17 = 20
-    expect(b.law).toBe(20)
+    // Law follows the faculty's dated schedule: Day 33 (Lecture 4.10) is today, 33 - 17 = 16
+    expect(b.law).toBe(16)
+  })
+})
+
+describe('Law follows the faculty schedule sheet', () => {
+  const d = () => {
+    const x = assemble(seedRecords())
+    const p = planListImport(x, 'law')
+    x.chapters = [...x.chapters.map((c) => p.chapters.find((y) => y.id === c.id) ?? c), ...p.chapters.filter((y) => !x.chapters.some((c) => c.id === y.id))]
+    return x
+  }
+  const law = (data: ReturnType<typeof d>, day: string) => summarize(data, day).daily.find((r) => r.subject.id === 'law')!
+  it('77 classes; Day 33 is 4.10 on 23 Dec; 5.1 is Day 34 on 24 Dec', async () => {
+    const { LAW_CLASSES } = await import('./data/lawSchedule')
+    expect(LAW_CLASSES).toHaveLength(77)
+    expect(LAW_CLASSES[32]).toEqual(['2026-12-23', '4.10'])
+    expect(LAW_CLASSES[33]).toEqual(['2026-12-24', '5.1'])
+    expect(LAW_CLASSES[76]).toEqual(['2027-02-13', '13.3'])
+  })
+  it('the plan is the 77 classes, with 3.4A + 3.4B as one', () => {
+    const r = law(d(), '2026-12-23')
+    expect(r.unitsTotal).toBe(77)
+    expect(r.todo[0].label).toBe('Lecture 1.1')
+    expect(r.todo.find((u) => u.label === 'Lecture 3.4')!.parts).toHaveLength(2)
+  })
+  it('classes: a Sunday only on 27 Dec, 3 Jan, 10 Jan; none on 1 Jan or 14 Jan', () => {
+    const x = d()
+    const on = (day: string) => law(x, day).classToday
+    expect([on('2026-12-20'), on('2026-12-27'), on('2027-01-01'), on('2027-01-02'), on('2027-01-03'), on('2027-01-10'), on('2027-01-14'), on('2027-01-17')]).toEqual([false, true, false, true, true, true, false, false])
+  })
+  it('the backlog grows by the classes held, not by calendar days', () => {
+    const x = d()
+    expect(['2026-12-19', '2026-12-20', '2026-12-21'].map((day) => law(x, day).behind)).toEqual([30, 30, 31]) // 20 Dec is a test day
+  })
+  it('one tick is one lecture less behind', () => {
+    const x = d()
+    const before = law(x, '2026-12-23').behind
+    const u = law(x, '2026-12-23').todo[0]
+    x.chapters = x.chapters.map((c) => (c.id === u.parts[0].chapter.id ? tickLectures(c, [u.parts[0].lecture.id], '2026-12-23') : c))
+    expect(law(x, '2026-12-23').behind).toBe(before - 1)
   })
 })

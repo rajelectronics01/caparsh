@@ -7,7 +7,7 @@ import { assemble } from './store'
 import type { Chapter, Data, Session } from './types'
 
 /** The one-a-day rules are tested without finish-by dates; schedule.test.ts covers the dates. */
-const noDates = <T extends { subjects: { lectureTargetDate?: string }[] }>(d: T): T => ({ ...d, subjects: d.subjects.map((x) => ({ ...x, lectureTargetDate: undefined })) })
+const noDates = <T extends { subjects: { lectureTargetDate?: string }[] }>(d: T): T => ({ ...d, subjects: d.subjects.map((x) => ({ ...x, lectureTargetDate: undefined, classDates: [] })) })
 
 const lectureMode = (): Data => noDates(assemble(seedRecords()))
 /** The complete rules (lectures, practice and revision), which are parked in the app for now. */

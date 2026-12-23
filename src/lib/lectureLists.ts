@@ -251,7 +251,22 @@ export function watchOrder(chapters: Chapter[]): OrderedLecture[] {
  * A faculty "lecture" can be several recordings: in Advanced Accounting lecture 01 is Part 1 + Part 2 (a few have three),
  * in Direct Tax a Day can be Part 1 + Part 2. Law lectures are single recordings. A unit is what counts as "one lecture".
  */
+/**
+ * The class a Law recording belongs to in the faculty's schedule: 3.4A + 3.4B are one class, 8.1A + 8.1B one, 8.2A + 8.2B + 8.3 one,
+ * 15.4 + 15.5 one. Question-bank sessions and extras that are not classes in the schedule return undefined.
+ */
+export function lawClassOf(title: string): string | undefined {
+  const m = /^Lecture\s+(\d+\.\d+)(?:\s+Revision)?\s?([AB])?$/i.exec(title.replace(/\s+/g, ' ').trim())
+  if (!m) return undefined
+  const n = m[1]
+  return n === '8.3' ? '8.2' : n === '15.5' ? '15.4' : n
+}
+
 export function unitOf(subjectId: string, title: string): { key: string; label: string } {
+  if (subjectId === 'law') {
+    const c = lawClassOf(title)
+    if (c) return { key: `law|Lecture ${c}`, label: `Lecture ${c}` }
+  }
   if (subjectId === 'aa') {
     const m = /^(\d{1,3})\b/.exec(title)
     if (m) return { key: `aa|${m[1]}`, label: `Lecture ${m[1]}` }
@@ -295,6 +310,7 @@ export const unitDoneOn = (u: LectureUnit) => (unitDone(u) ? u.parts.map((p) => 
 /** A readable name: the single recording's title, or "Lecture 02 · AS 2" for several parts. */
 export function unitTitle(u: LectureUnit): string {
   if (u.parts.length === 1) return u.parts[0].lecture.title
+  if (u.subjectId === 'law') return u.label
   const first = u.parts[0].lecture.title
   const i = first.indexOf(' - ')
   // "01 Part 1 - AS 2" -> "AS 2";  "DAY -1 PART-1 BASIC AND INTRODUCATION" -> "BASIC AND INTRODUCATION"

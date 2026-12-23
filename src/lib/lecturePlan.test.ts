@@ -7,7 +7,7 @@ import { assemble } from './store'
 import { backlogMessage } from '../../supabase/functions/remind/backlog'
 
 /** The one-a-day rules are tested without finish-by dates; schedule.test.ts covers the dates. */
-const noDates = <T extends { subjects: { lectureTargetDate?: string }[] }>(d: T): T => ({ ...d, subjects: d.subjects.map((x) => ({ ...x, lectureTargetDate: undefined })) })
+const noDates = <T extends { subjects: { lectureTargetDate?: string }[] }>(d: T): T => ({ ...d, subjects: d.subjects.map((x) => ({ ...x, lectureTargetDate: undefined, classDates: [] })) })
 
 const loaded = () => {
   const d = noDates(assemble(seedRecords()))

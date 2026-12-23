@@ -20,6 +20,8 @@ export interface AlertSubject {
   deadline?: string
   /** The faculty's position: on `date` the class is lecture number `before + 1`, so `before` lectures come earlier. */
   anchor?: { date: string; before: number }
+  /** The faculty's class dates, one per lecture, when the whole schedule is known (Law). Overrides weekdays and the anchor. */
+  dates?: string[]
 }
 export interface AlertState {
   updatedAt: string
@@ -57,6 +59,17 @@ export interface BacklogSummary {
 export function scheduleRow(s: AlertSubject, today: string): BacklogRow {
   const doneToday = s.doneDate === today ? s.doneToday : 0
   const remaining = Math.max(0, s.total - s.done)
+  if (s.dates?.length && s.total > 0) {
+    const doneBefore = Math.max(0, s.done - doneToday)
+    const remStart = Math.max(0, s.total - doneBefore)
+    const through = s.dates.filter((d) => d <= today).length
+    const behindLec = remaining === 0 ? 0 : Math.min(remaining, Math.max(0, through - s.done))
+    const end = s.deadline ?? s.dates[s.dates.length - 1]
+    const daysLeft = s.dates.filter((d) => d >= today && d <= end).length
+    const classToday = remStart > 0 && s.dates.includes(today)
+    const required = today > end ? remStart : classToday ? Math.min(remStart, Math.max(1, Math.round(remStart / Math.max(1, daysLeft)))) : 0
+    return { ...s, doneToday, behind: behindLec, behindLectures: behindLec, classToday, required, daysLeft }
+  }
   if (s.deadline && s.total > 0) {
     const doneBefore = Math.max(0, s.done - doneToday)
     const remStart = Math.max(0, s.total - doneBefore)
@@ -86,7 +99,7 @@ export function summarizeBacklog(state: AlertState, today: string): BacklogSumma
   const rows = state.subjects.map((s) => scheduleRow(s, today))
   const behind = rows.reduce((a, r) => a + r.behind, 0)
   const base = rows.filter((r) => r.classToday).length
-  const scheduled = rows.some((r) => r.deadline)
+  const scheduled = rows.some((r) => r.deadline || r.dates)
   const extra = scheduled ? 0 : Math.max(0, state.extra)
   const target = rows.reduce((a, r) => a + r.required, 0) + (behind > 0 ? extra : 0)
   const doneToday = rows.reduce((a, r) => a + r.doneToday, 0)

@@ -29,6 +29,8 @@ export interface Subject {
   /** Date the faculty starts this subject (GST: 21 Jan), when it is fixed. */
   startOn?: string
   /** The faculty's schedule: on `date` the class is `unit` ("Lecture 31", "Day 31", "Lecture 5.1"). */
+  /** Explicit class dates (one per lecture). Empty = no dated schedule; unset = the built-in one, if any (Law). */
+  classDates?: string[]
   scheduleAt?: { date: string; unit: string }
   /** Guess at the number of lectures until a lecture list is loaded. */
   lectureEstimate?: number

@@ -6,7 +6,7 @@ import { seedRecords } from './seed'
 import { assemble } from './store'
 
 /** The one-a-day rules are tested without finish-by dates; schedule.test.ts covers the dates. */
-const noDates = <T extends { subjects: { lectureTargetDate?: string }[] }>(d: T): T => ({ ...d, subjects: d.subjects.map((x) => ({ ...x, lectureTargetDate: undefined })) })
+const noDates = <T extends { subjects: { lectureTargetDate?: string }[] }>(d: T): T => ({ ...d, subjects: d.subjects.map((x) => ({ ...x, lectureTargetDate: undefined, classDates: [] })) })
 
 const fresh = () => noDates(assemble(seedRecords()))
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
@@ -373,8 +373,8 @@ describe('one lecture = all its parts', () => {
     expect(dt[0].parts).toHaveLength(2)
     expect(dt[0].label).toBe('Day 1')
     const law = units(load(['law']), 'law')
-    expect(law).toHaveLength(94)
-    expect(law.every((x) => x.parts.length === 1)).toBe(true)
+    expect(law).toHaveLength(89) // 94 recordings: 3.4A+B, 8.1A+B, 8.2A+B+8.3 and 15.4+15.5 are one class each in the faculty's schedule
+    expect(law.filter((x) => x.parts.length > 1).map((x) => x.label)).toEqual(['Lecture 3.4', 'Lecture 8.1', 'Lecture 8.2', 'Lecture 15.4'])
   })
   it('unit helpers', () => {
     expect(unitOf('aa', '01 Part 2 - Intro and Sch III')).toEqual({ key: 'aa|01', label: 'Lecture 01' })
